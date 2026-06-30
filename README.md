@@ -1,0 +1,290 @@
+# 时雨LLM API Proxy
+
+> 一个轻量级的本地 LLM API 中转站 / 代理服务，零外部依赖，开箱即用。
+
+## ✨ 功能
+
+- **多协议兼容** — 同时支持 OpenAI 兼容协议和 Anthropic 协议
+- **智能模型路由** — 按模型名匹配 Provider，支持通配符 `deepseek-*` 和模型映射 `model_map`
+- **Provider 开关** — 每个 Provider 可独立启用/禁用，一键切换不删配置
+- **流式转发** — SSE 流式请求完整转发，延迟低
+- **用量监控** — 每条请求的 Token 消耗和费用自动记录
+- **Web 仪表盘** — 本地 Dashboard 实时查看统计、请求历史、日志和定价
+- **Provider 管理** — 通过 UI 界面添加/编辑/测试/开关多个 API Provider
+- **价格配置** — Dashboard 上直接配置各 Provider/模型的价格（$/1M tokens）
+- **费用统计** — 按 Provider 和模型自动计算费用，今日/累计一目了然
+- **开机自启** — macOS launchd 托管，后台静默运行
+- **零依赖** — 仅需 Python 3 标准库（及系统自带 curl），无需 pip install
+
+## 🎯 适用场景
+
+| 场景 | 说明 |
+|------|------|
+| 统一入口 | 多个 AI 工具（OpenClaw、Claude Code、Cursor）共用一套 API Key，统一走中转站 |
+| 用量追踪 | 想知道每天用了多少 Token、花了多少钱？Dashboard 一目了然 |
+| 成本控制 | 按模型和 Provider 设定单价，实时查看费用累计 |
+| 多 Provider 切换 | 一键开关不同 Provider，随时试试新模型不删旧配置 |
+| 本地开发 | 在本地测试不同 LLM API，不需要改代码里的 endpoint |
+
+## 📋 架构
+
+```
+┌──────────────┐     ┌─────────────────┐     ┌──────────────┐
+│  OpenClaw    │────▶│                 │────▶│  DeepSeek    │
+├──────────────┤     │  时雨LLM API    │     ├──────────────┤
+│  Claude Code │────▶│  Proxy          │────▶│  Agnes       │
+├──────────────┤     │  :8899          │     ├──────────────┤
+│  其他工具    │────▶│                 │────▶│  更多...     │
+└──────────────┘     └───────┬─────────┘     └──────────────┘
+                             │
+                    ┌────────▼────────┐
+                    │  Web Dashboard  │
+                    │  :8899/dashboard│
+                    └─────────────────┘
+```
+
+## 🚀 安装
+
+### 前置要求
+
+- Python 3.6+
+- curl（macOS 自带）
+- macOS / Linux
+
+### 一键安装
+
+```bash
+# 1. 克隆或下载到本地
+mkdir -p ~/llm-proxy && cd ~/llm-proxy
+
+# 2. 创建数据目录
+mkdir -p data
+
+# 3. 将 proxy.py、dashboard.html 放入当前目录
+
+# 4. 配置 Provider（首次运行后通过 Dashboard 配置，或手动编辑 config.json）
+```
+
+## 🏃 使用
+
+### 启动
+
+```bash
+# 前台运行
+python3 ~/llm-proxy/proxy.py
+
+# 后台运行（macOS launchd，开机自启）
+cp ~/llm-proxy/com.shiyu.llm-proxy.plist ~/Library/LaunchAgents/
+launchctl load ~/Library/LaunchAgents/com.shiyu.llm-proxy.plist
+```
+
+启动后访问 **http://localhost:8899/dashboard** 打开仪表盘。
+
+### 配置 Provider
+
+通过 Dashboard → 🔑 **API 配置** 标签页添加 Provider：
+
+| 字段 | 说明 | 示例 |
+|------|------|------|
+| 名称 | 自定义标识 | `DeepSeek` / `Agnes` |
+| 类型 | `OpenAI 兼容` 或 `Anthropic` | `OpenAI 兼容` |
+| Base URL | 上游 API 地址 | `https://api.openai.com/v1` |
+| API Key | 你的 API 密钥 | `sk-...` |
+| 模型匹配 | 哪些模型路由到此 Provider（逗号分隔，支持 `*` 通配） | `deepseek-*` / `agnes-*` |
+
+点击 **保存并测试** 验证连通性，然后 **保存所有配置** 持久化。
+
+### Provider 开关
+
+Dashboard 中每个 Provider 卡片左侧有开关按钮：
+- ⬤ **绿色** = 已启用
+- ⬤ **灰色** = 已禁用，不会被路由到，配置保留
+
+### 模型路由规则
+
+中转站按以下优先级匹配 Provider：
+
+| 优先级 | 规则 | 示例 |
+|--------|------|------|
+| 1️⃣ | **模型名通配符匹配** | `deepseek-v4-pro` → 匹配 `deepseek-*` → DeepSeek |
+| 2️⃣ | **模型映射**（`model_map`） | `deepseek-v4-pro` → `{"deepseek-v4-pro":"agnes-2.0-flash"}` → Agnes |
+| 3️⃣ | URL 路径匹配 | 请求路径以 base_url 路径开头 |
+| 4️⃣ | 协议类型匹配 | Anthropic 请求 → Anthropic Provider |
+| 5️⃣ | 兜底 | 第一个启用的 Provider |
+
+> 💡 **模型映射**：当你想让某个 provider 替代另一个模型时使用。比如配置 `Agnes` 的 `model_map` 为 `{"deepseek-v4-pro": "agnes-2.0-flash"}`，关掉 DeepSeek 后，所有 `deepseek-v4-pro` 请求会自动转发给 Agnes。
+
+### 接入 AI 工具
+
+#### curl 测试
+
+```bash
+# OpenAI 协议
+curl -X POST http://localhost:8899/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer proxy" \
+  -d '{"model":"deepseek-v4-pro","messages":[{"role":"user","content":"你好"}]}'
+
+# Anthropic 协议（流式）
+curl -X POST http://localhost:8899/v1/messages \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: proxy" \
+  -H "anthropic-version: 2023-06-01" \
+  -d '{"model":"deepseek-v4-pro","max_tokens":100,"messages":[{"role":"user","content":"你好"}]}'
+```
+
+## 📊 Dashboard 功能
+
+### 📊 用量监控
+
+| 卡片 | 说明 |
+|------|------|
+| 今日请求 | 今日请求次数 |
+| 今日 Token | 今日 Token 消耗 |
+| 今日费用 | 今日预估费用 |
+| 累计请求 | 历史总请求数 |
+| 累计 Token | 历史总 Token |
+| 累计费用 | 历史总费用 |
+
+- 支持分页浏览请求记录（10/20/50 条）
+- 可按全部/旧记录清空请求历史
+
+### 🔑 API 配置
+
+- 添加/编辑/删除/开关 Provider
+- 一键测试连通性
+- 配置模型匹配规则
+- 编辑后需点击 **保存所有配置** 持久化
+
+### 💲 价格配置
+
+- 添加/编辑/删除 Provider 定价
+- 每个 Provider 下可配置多个模型的价格
+- 每个 Provider 有"默认"价格（未匹配模型的 fallback）
+- 单位：$/百万 tokens（1M tokens）
+- 价格修改实时生效，无需重启
+
+### 📜 代理日志
+
+- 查看最近 200 行代理运行日志
+- 点击刷新获取最新日志
+
+## ⚙️ 管理命令
+
+```bash
+# 启动
+launchctl load ~/Library/LaunchAgents/com.shiyu.llm-proxy.plist
+
+# 停止
+launchctl unload ~/Library/LaunchAgents/com.shiyu.llm-proxy.plist
+
+# 重启
+launchctl unload ~/Library/LaunchAgents/com.shiyu.llm-proxy.plist
+launchctl load ~/Library/LaunchAgents/com.shiyu.llm-proxy.plist
+
+# 查看状态
+launchctl list | grep shiyu
+
+# 查看日志
+tail -f ~/llm-proxy/data/proxy.log
+tail -f ~/llm-proxy/data/proxy-error.log
+```
+
+## 📁 文件结构
+
+```
+~/llm-proxy/
+├── proxy.py              # 主程序（纯 Python 标准库）
+├── dashboard.html        # Web 仪表盘
+├── config.json           # Provider、定价和模型映射配置
+├── icon.jpg              # 仪表盘图标
+├── README.md             # 本文件
+├── com.shiyu.llm-proxy.plist  # macOS launchd 配置
+└── data/
+    ├── usage.db          # SQLite 用量数据库
+    ├── proxy.log         # 运行日志
+    └── proxy-error.log   # 错误日志
+```
+
+## 📝 配置参考
+
+### config.json
+
+```json
+{
+  "providers": [
+    {
+      "name": "DeepSeek",
+      "type": "openai",
+      "base_url": "http://preview.hangeek.tech",
+      "api_key": "sk-xxx",
+      "enabled": true,
+      "models": ["deepseek-*"]
+    },
+    {
+      "name": "Agnes",
+      "type": "openai",
+      "base_url": "https://apihub.agnes-ai.com/v1",
+      "api_key": "sk-xxx",
+      "enabled": false,
+      "models": ["agnes-*"],
+      "model_map": {
+        "deepseek-v4-pro": "agnes-2.0-flash",
+        "deepseek-v4-flash": "agnes-2.0-flash"
+      }
+    }
+  ],
+  "pricing": {
+    "DeepSeek": {
+      "deepseek-v4-pro": {"input": 0.55, "output": 2.19},
+      "deepseek-v4-flash": {"input": 0.27, "output": 1.1},
+      "default": {"input": 0.55, "output": 2.19}
+    },
+    "Agnes": {
+      "agnes-2.0-flash": {"input": 0.27, "output": 1.1},
+      "default": {"input": 0.27, "output": 1.1}
+    }
+  }
+}
+```
+
+| 字段 | 说明 |
+|------|------|
+| `name` | Provider 名称，用于显示和路由 |
+| `type` | `openai`（OpenAI 兼容）或 `anthropic` |
+| `base_url` | 上游 API 地址 |
+| `api_key` | API 密钥 |
+| `enabled` | 是否启用（开关） |
+| `models` | 模型匹配规则，支持通配符 `*` |
+| `model_map` | 模型名映射表，`{"请求模型": "实际发送模型"}` |
+| `pricing` | 按 Provider → 模型配置价格，`default` 为兜底 |
+
+### 价格配置
+
+价格支持通过 Dashboard 💲 价格配置标签页直接编辑，单位 **$/百万 Token（1M tokens）**。
+
+也可以直接编辑 `config.json` 的 `pricing` 字段，修改后下次请求自动生效，无需重启。
+
+## ❓ 常见问题
+
+**Q: 为什么 API Key 填 "proxy" 就行？**  
+A: 中转站不验证客户端传来的 API Key。它将请求转发给上游 Provider 时使用 `config.json` 中配置的真实 Key。
+
+**Q: 流式请求的 Token 能统计吗？**  
+A: 能。中转站会解析 SSE 流中的 `usage` 字段来获取 Token 消耗。
+
+**Q: 删除请求列表后累计统计会归零吗？**  
+A: 不会。累计值存在独立的 `counters` 表中，清空请求记录不影响累计统计。
+
+**Q: Base URL 带 `/v1` 路径时怎么填？**  
+A: 两种都可以。中转站会智能拼接 URL，避免出现 `/v1/v1/chat/completions` 的重复路径。比如填 `https://apihub.agnes-ai.com/v1` 和 `http://preview.hangeek.tech` 都能正确工作。
+
+**Q: 如何让请求自动从 DeepSeek 切换到 Agnes？**  
+A: 配置 Agnes 的 `model_map`（把需要的模型名映射过去），然后关掉 DeepSeek 的开关。所有匹配的请求会自动走向 Agnes。
+
+**Q: 如何修改端口？**  
+A: 修改 `com.shiyu.llm-proxy.plist` 中的 `PORT` 环境变量，然后 `launchctl unload` + `load` 重启。
+
+---
+
+**时雨LLM API** — 看得见每一分钱花在哪 🐟

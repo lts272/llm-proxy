@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>时雨LLM API</title>
+<style>:root{--bg:#0f0f13;--cb:#1a1a24;--bd:#2a2a3a;--tx:#e0e0e0;--mu:#888;--ac:#6c8cff;--gr:#4ade80;--rd:#f87171;--ye:#facc15}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--tx);padding:20px;min-height:100vh}
+h1{font-size:1.5rem;margin-bottom:20px;color:#fff}
+h2{font-size:1.1rem;margin:24px 0 12px;color:#aaa;border-bottom:1px solid var(--bd);padding-bottom:8px}
+.tabs{display:flex;gap:0;margin-bottom:20px;border-bottom:2px solid var(--bd)}
+.tab{padding:8px 20px;cursor:pointer;color:var(--mu);border:none;background:none;font-size:.9rem;transition:color .2s}
+.tab:hover{color:#fff}.tab.active{color:var(--ac);border-bottom:2px solid var(--ac);margin-bottom:-2px}
+.tab-panel{display:none}.tab-panel.active{display:block}
+.cards{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:20px}
+.card{background:var(--cb);border:1px solid var(--bd);border-radius:10px;padding:16px;flex:1;min-width:140px}
+.card .label{font-size:.72rem;color:var(--mu);text-transform:uppercase;letter-spacing:.5px}
+.card .value{font-size:1.6rem;font-weight:700;color:#fff;margin-top:4px}
+.card .value.small{font-size:1.1rem}
+table{width:100%;border-collapse:collapse;font-size:.85rem}
+th,td{padding:8px 12px;text-align:left;border-bottom:1px solid #222}
+th{color:var(--mu);font-weight:500}tr:hover{background:#1a1a28}
+.token{font-variant-numeric:tabular-nums}
+.badge{display:inline-block;padding:2px 8px;border-radius:4px;font-size:.72rem;font-weight:600}
+.badge.openai{background:#10a37f22;color:#10a37f}.badge.anthropic{background:#d9775722;color:#d97757}.badge.other{background:#6c8cff22;color:#6c8cff}
+.btn{padding:6px 14px;border:1px solid var(--bd);border-radius:6px;cursor:pointer;font-size:.82rem;background:#2a2a3a;color:#ddd;transition:all .2s}
+.btn:hover{background:#3a3a4a}.btn.primary{background:var(--ac);color:#fff;border-color:var(--ac)}.btn.primary:hover{background:#8098ff}
+.btn.danger{background:transparent;color:var(--rd);border-color:#f8717144}.btn.danger:hover{background:#f8717122}
+.btn.small{padding:3px 10px;font-size:.75rem}.btn-group{display:flex;gap:6px}
+.btn:disabled{opacity:.4;cursor:default}
+.pform{background:var(--cb);border:1px solid var(--bd);border-radius:10px;padding:20px;margin-bottom:16px}
+.frow{display:flex;gap:10px;margin-bottom:10px;align-items:center;flex-wrap:wrap}
+.frow label{width:80px;font-size:.85rem;color:var(--mu);flex-shrink:0}
+.frow input,.frow select{flex:1;min-width:180px;padding:8px 12px;background:#0f0f13;border:1px solid var(--bd);border-radius:6px;color:#fff;font-size:.85rem}
+.frow input:focus,.frow select:focus{outline:none;border-color:var(--ac)}
+.plist{display:flex;flex-direction:column;gap:10px}
+.pcard{background:var(--cb);border:1px solid var(--bd);border-radius:8px;padding:14px 16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.pcard .pn{font-weight:600;min-width:80px}
+.pcard .pu{color:var(--mu);font-size:.8rem;flex:1;min-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pcard .pk{color:var(--mu);font-size:.8rem;font-family:monospace}
+.pcard .ps{width:8px;height:8px;border-radius:50%;flex-shrink:0}.pcard .ps.ok{background:var(--gr)}.pcard .ps.unknown{background:var(--ye)}
+.pagination{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:.82rem}
+.pagination .info{color:var(--mu);margin-right:8px}
+.toast{position:fixed;bottom:20px;right:20px;padding:12px 20px;border-radius:8px;font-size:.85rem;z-index:999;animation:fadeIn .3s;display:none}
+.toast.ok{background:#166534;color:#4ade80}.toast.err{background:#7f1d1d;color:#f87171}
+@keyframes fadeIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+.footer{margin-top:30px;padding-top:16px;border-top:1px solid var(--bd);font-size:.75rem;color:#555}
+.footer code{color:#777}.green{color:var(--gr)}.yellow{color:var(--ye)}.red{color:var(--rd)}
+.toggle-sw{position:relative;display:inline-block;width:40px;height:22px;flex-shrink:0}
+.toggle-sw input{opacity:0;width:0;height:0}
+.toggle-sl{position:absolute;cursor:pointer;top:0;left:0;right:0;bottom:0;background:#3a3a4a;border-radius:22px;transition:.3s}
+.toggle-sl:before{content:"";position:absolute;height:16px;width:16px;left:3px;bottom:3px;background:#888;border-radius:50%;transition:.3s}
+.toggle-sw input:checked+.toggle-sl{background:var(--ac)}
+.toggle-sw input:checked+.toggle-sl:before{background:#fff;transform:translateX(18px)}
+.pcard.disabled{opacity:.45}
+.prtable{width:100%;border-collapse:collapse;font-size:.85rem}
+.prtable td,.prtable th{padding:6px 10px;border-bottom:1px solid var(--bd)}
+.prtable input{width:90px;padding:4px 8px;background:#0f0f13;border:1px solid var(--bd);border-radius:4px;color:#fff;font-size:.82rem;text-align:right}
+.prtable input:focus{outline:none;border-color:var(--ac)}
+.prtable .pn{font-weight:600;color:#ddd}
+.prtable .pm{color:var(--mu);font-size:.82rem}
+</style></head><body>
+<h1><img src="/icon.jpg" style="width:36px;height:36px;border-radius:8px;vertical-align:middle;margin-right:10px">时雨LLM API <span style="font-size:0.7rem;color:var(--ac);margin-left:8px">v4</span></h1>
+<div class="tabs">
+<button class="tab active" onclick="switchTab('monitor')">📊 用量监控</button>
+<button class="tab" onclick="switchTab('providers')">🔑 API 配置</button>
+<button class="tab" onclick="switchTab('pricing')">💲 价格配置</button>
+<button class="tab" onclick="switchTab('logs')">📜 代理日志</button>
+</div>
+<div id="tab-monitor" class="tab-panel active">
+<div class="cards">
+<div class="card"><div class="value" id="val_today_req">0</div><div class="label">今日请求</div></div>
+<div class="card"><div class="value token" id="val_today_tokens">0</div><div class="label">今日 Token</div></div>
+<div class="card"><div class="value small" id="val_today_cost">$0</div><div class="label">今日费用 ($)</div></div>
+<div class="card"><div class="value" id="val_total_req">0</div><div class="label">累计请求</div></div>
+<div class="card"><div class="value token" id="val_total_tokens">0</div><div class="label">累计 Token</div></div>
+<div class="card"><div class="value small" id="val_total_cost">$0</div><div class="label">累计费用 ($)</div></div>
+</div>
+<div class="btn-group" style="margin-bottom:16px;flex-wrap:wrap;gap:6px">
+<span style="font-size:.75rem;color:var(--mu);margin-right:4px">清空请求记录：</span>
+<button class="btn small danger" onclick="resetSummary('all')">🗑 全部记录</button>
+<button class="btn small danger" onclick="resetSummary('old')">🗑 旧记录</button>
+</div>
+<h2>📋 最近请求 <span id="reqCount" style="font-size:.75rem;color:var(--mu);font-weight:400;margin-left:8px"></span></h2>
+<div class="btn-group" style="margin-bottom:8px">
+<button class="btn small" onclick="goPage(currentPage-1)" id="prevBtn" disabled>◀ 上一页</button>
+<button class="btn small" onclick="goPage(currentPage+1)" id="nextBtn" disabled>下一页 ▶</button>
+<span class="info" id="pageInfo"></span>
+<select id="pageSize" onchange="changeSize()" style="margin-left:8px;padding:3px 8px;background:#1a1a24;border:1px solid var(--bd);border-radius:4px;color:#ddd;font-size:.8rem"><option value="10">10条</option><option value="20" selected>20条</option><option value="50">50条</option></select>
+</div>
+<table><thead><tr><th>时间</th><th>Provider</th><th>模型</th><th>端点</th><th>输入</th><th>输出</th><th>总计</th><th>费用</th><th>状态</th></tr></thead><tbody id="tbody"></tbody></table>
+</div>
+<div id="tab-providers" class="tab-panel">
+<div class="btn-group" style="margin-bottom:16px"><button class="btn primary" onclick="showAdd()">+ 添加 Provider</button><button class="btn" onclick="loadP()">🔄 刷新</button></div>
+<div id="plist" class="plist"></div>
+<div id="edit-form" class="pform" style="display:none">
+<h3 id="ft" style="margin-bottom:12px;color:#fff">添加 Provider</h3><input type="hidden" id="ei" value="-1">
+<div class="frow"><label>名称</label><input id="fn" placeholder="OpenAI / DeepSeek / 通义"></div>
+<div class="frow"><label>类型</label><select id="ftype"><option value="openai">OpenAI 兼容</option><option value="anthropic">Anthropic</option></select></div>
+<div class="frow"><label>Base URL</label><input id="furl" placeholder="https://api.openai.com/v1"></div>
+<div class="frow"><label>API Key</label><input id="fkey" type="password" placeholder="sk-..."><button class="btn small" onclick="toggleKey()" type="button">👁</button></div>
+<div class="frow"><label>模型匹配</label><input id="fmodels" placeholder="deepseek-*, gpt-*"></div>
+<div class="btn-group" style="margin-top:12px"><button class="btn primary" onclick="saveP()">💾 保存</button><button class="btn primary" onclick="saveTest()">🔍 保存并测试</button><button class="btn" onclick="hideF()">取消</button></div>
+</div>
+<div style="margin-top:14px"><button class="btn primary" onclick="saveAll()">💾 保存所有配置</button><span id="sstat" style="margin-left:10px;font-size:.8rem"></span></div>
+</div>
+<div id="tab-pricing" class="tab-panel">
+<h2>💲 定价配置 <span style="font-size:.75rem;color:var(--mu);font-weight:400;margin-left:8px">单位: $/1M tokens</span></h2>
+<div class="btn-group" style="margin-bottom:12px"><button class="btn primary" onclick="addPricing()">+ 添加 Provider 定价</button><button class="btn primary" onclick="savePricing()">💾 保存定价</button></div>
+<div id="pricingBody"></div>
+</div>
+<div id="tab-logs" class="tab-panel">
+<h2>📜 代理日志 <button class="btn small" onclick="loadLogs()" style="margin-left:8px">🔄 刷新</button></h2>
+<pre id="logViewer" style="background:var(--cb);border:1px solid var(--bd);border-radius:8px;padding:12px;font-size:.72rem;font-family:monospace;max-height:500px;overflow-y:auto;white-space:pre-wrap;word-break:break-all;color:#aaa;line-height:1.5"></pre>
+</div>
+<div class="footer">API: <code>http://localhost:{{PORT}}/v1</code> | Anthropic: <code>http://localhost:{{PORT}}</code> | 数据: <code>{{DATA_DIR}}</code></div>
+<div id="toast" class="toast"></div>
+<script>
+var currentPage=1,pageSize=20,totalRecords=0;
+function switchTab(n){
+  document.querySelectorAll('.tab').forEach(function(t){t.classList.remove('active')});
+  document.querySelectorAll('.tab-panel').forEach(function(p){p.classList.remove('active')});
+  var idx={monitor:1,providers:2,pricing:3,logs:4}[n]||1;
+  document.querySelector('.tab:nth-child('+idx+')').classList.add('active');
+  document.getElementById('tab-'+n).classList.add('active');
+  if(n==='providers')loadP();
+  if(n==='monitor')loadM();
+  if(n==='logs')loadLogs();
+  if(n==='pricing')loadPricing();
+}
+function toast(m,ok){
+  var t=document.getElementById('toast');
+  t.textContent=m;t.className='toast '+(ok?'ok':'err');
+  t.style.display='block';
+  setTimeout(function(){t.style.display='none'},3000);
+}
+function fmtNum(n){return (n||0).toLocaleString()}
+async function loadM(){
+  try{
+    var sd=await fetch('/api/summary').then(function(r){return r.json()});
+    document.getElementById('val_today_req').textContent=fmtNum(sd.today_requests);
+    document.getElementById('val_today_tokens').textContent=fmtNum(sd.today_tokens);
+    document.getElementById('val_today_cost').textContent='$'+(sd.today_cost||0).toFixed(4);
+    document.getElementById('val_total_req').textContent=fmtNum(sd.total_requests);
+    document.getElementById('val_total_tokens').textContent=fmtNum(sd.total_tokens);
+    document.getElementById('val_total_cost').textContent='$'+(sd.total_cost||0).toFixed(4);
+    loadTable();
+  }catch(e){console.error(e)}
+}
+function goPage(n){
+  if(n<1||n>Math.ceil(totalRecords/pageSize))return;
+  currentPage=n;loadTable();
+}
+function changeSize(){
+  pageSize=parseInt(document.getElementById('pageSize').value);
+  currentPage=1;loadTable();
+}
+async function loadTable(){
+  try{
+    var b=await fetch('/api/recent?page='+currentPage+'&size='+pageSize).then(function(r){return r.json()});
+    totalRecords=b.total;
+    var bc=function(p){return p==='openai'?'openai':p==='anthropic'?'anthropic':'other'};
+    document.getElementById('tbody').innerHTML=b.data.map(function(r){
+      var stCls=r.status===200?'green':'yellow';
+      return '<tr><td>'+r.time+'</td><td><span class="badge '+bc(r.provider)+'">'+r.provider+'</span></td><td style="max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+(r.model||'-')+'</td><td style="font-size:.72rem;max-width:100px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+(r.endpoint||'-')+'</td><td class="token">'+fmtNum(r.prompt_tokens)+'</td><td class="token">'+fmtNum(r.completion_tokens)+'</td><td class="token"><b>'+fmtNum(r.total_tokens)+'</b></td><td>$'+(r.cost||0).toFixed(4)+'</td><td class="'+stCls+'">'+r.status+'</td></tr>';
+    }).join('');
+    var tp=Math.ceil(totalRecords/pageSize)||1;
+    document.getElementById('pageInfo').textContent='第 '+currentPage+'/'+tp+' 页 (共 '+totalRecords+' 条)';
+    document.getElementById('prevBtn').disabled=currentPage<=1;
+    document.getElementById('nextBtn').disabled=currentPage>=tp;
+    document.getElementById('reqCount').textContent='(共 '+totalRecords+' 条)';
+  }catch(e){console.error(e)}
+}
+async function resetSummary(mode){
+  var msg=mode==='all'?'确定要删除所有请求记录吗？':'确定要删除今天之前的记录吗？';
+  if(!confirm(msg))return;
+  try{
+    var r=await fetch('/api/records/clear',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:mode})}).then(function(r){return r.json()});
+    if(r.ok){toast(r.message,true);currentPage=1;loadM();}
+    else toast(r.error,false);
+  }catch(e){toast('操作失败',false)}
+}
+var pl=[];
+function esc(s){return String(s||'').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+async function loadP(){
+  try{pl=await fetch('/api/providers/list').then(function(r){return r.json()});renderP();}
+  catch(e){toast('加载失败: '+e.message,false)}
+}
+function renderP(){
+  var c=document.getElementById('plist');
+  if(pl.length===0){
+    c.innerHTML='<div style="color:var(--mu);padding:20px;text-align:center">还没有配置任何 Provider</div>';
+    return;
+  }
+  var bc=function(p){return p==='openai'?'openai':p==='anthropic'?'anthropic':'other'};
+  c.innerHTML=pl.map(function(p,i){
+    var en=p.enabled!==false;
+    var modelsText=(p.models||[]).join(', ');
+    return '<div class="pcard'+(en?'':' disabled')+'"><span class="ps '+(en?'unknown':'')+'"></span><label class="toggle-sw" title="'+(en?'已启用':'已禁用')+'" onclick="event.stopPropagation()"><input type="checkbox" '+(en?'checked':'')+' onchange="toggleP('+i+')"><span class="toggle-sl"></span></label><span class="badge '+bc(p.type)+'">'+p.type+'</span><span class="pn">'+esc(p.name)+'</span><span class="pu">'+esc(p.base_url)+'</span><div style="display:flex;flex-direction:column;gap:2px;min-width:0"><span class="pk" style="font-size:.7rem">'+(p.api_key_masked||'***')+'</span><span style="font-size:.65rem;color:var(--ac)">'+modelsText+'</span></div><div class="btn-group" style="margin-left:auto"><button class="btn small" onclick="editP('+i+')">✏️ 编辑</button><button class="btn small" onclick="testP('+i+')">🔍 测试</button><button class="btn small danger" onclick="delP('+i+')">🗑</button></div></div>';
+  }).join('');
+}
+function showAdd(){
+  document.getElementById('ei').value='-1';
+  document.getElementById('ft').textContent='添加 Provider';
+  document.getElementById('fn').value='';
+  document.getElementById('ftype').value='openai';
+  document.getElementById('furl').value='';
+  document.getElementById('fkey').value='';
+  document.getElementById('fmodels').value='';
+  document.getElementById('edit-form').style.display='block';
+}
+function editP(i){
+  var p=pl[i];
+  document.getElementById('ei').value=i;
+  document.getElementById('ft').textContent='编辑 Provider';
+  document.getElementById('fn').value=p.name||'';
+  document.getElementById('ftype').value=p.type||'openai';
+  document.getElementById('furl').value=p.base_url||'';
+  document.getElementById('fkey').value='';
+  document.getElementById('fmodels').value=(p.models||[]).join(', ');
+  document.getElementById('edit-form').style.display='block';
+}
+function hideF(){document.getElementById('edit-form').style.display='none'}
+function toggleKey(){
+  var f=document.getElementById('fkey');
+  f.type=f.type==='password'?'text':'password';
+}
+function gf(){
+  var i=parseInt(document.getElementById('ei').value);
+  var ms=document.getElementById('fmodels').value.split(',').map(function(s){return s.trim()}).filter(function(s){return s.length>0});
+  return {index:i,name:document.getElementById('fn').value.trim(),type:document.getElementById('ftype').value,base_url:document.getElementById('furl').value.trim(),api_key:document.getElementById('fkey').value.trim(),models:ms};
+}
+function saveP(){
+  var d=gf();
+  if(!d.name||!d.base_url){toast('请填写完整信息',false);return}
+  if(!d.api_key){
+    if(d.index>=0)d.api_key=pl[d.index].api_key;
+    else{toast('请填写 API Key',false);return}
+  }
+  if(d.index>=0)pl[d.index]=d;
+  else pl.push(d);
+  hideF();renderP();toast('已暂存，点击"保存所有配置"持久化',true);
+}
+function delP(i){
+  if(!confirm('删除 '+pl[i].name+'?'))return;
+  pl.splice(i,1);renderP();
+  toast('已暂存，点击"保存所有配置"持久化',true);
+}
+async function testP(i){
+  var p=pl[i];
+  var dots=document.querySelectorAll('.pcard .ps');
+  dots[i].className='ps unknown';
+  try{
+    var r=await fetch('/api/providers/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)}).then(function(r){return r.json()});
+    if(r.ok){dots[i].className='ps ok';toast(p.name+' OK',true)}
+    else{dots[i].className='ps unknown';toast(p.name+' FAIL: '+r.error,false)}
+  }catch(e){toast('test error: '+e.message,false)}
+}
+async function saveTest(){saveP();await loadP();testP(pl.length-1)}
+async function saveAll(){
+  try{
+    var r=await fetch('/api/providers/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({providers:pl})}).then(function(r){return r.json()});
+    if(r.ok){toast('Saved ('+r.count+' providers)',true);loadP();}
+    else toast('FAIL: '+r.error,false);
+  }catch(e){toast('save error: '+e.message,false)}
+}
+async function toggleP(i){
+  var p=pl[i];
+  p.enabled=!p.enabled;
+  try{
+    var r=await fetch('/api/providers/toggle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:p.name})}).then(function(r){return r.json()});
+    if(r.ok){toast(p.name+(p.enabled?' ✅ 已启用':' ⏸ 已停用'),true);renderP();}
+    else{p.enabled=!p.enabled;renderP();toast('Toggle failed: '+r.error,false)}
+  }catch(e){toast('Toggle error',false);p.enabled=!p.enabled;renderP()}
+}
+async function loadLogs(){
+  try{
+    var r=await fetch('/api/logs?limit=200').then(function(r){return r.json()});
+    document.getElementById('logViewer').textContent=r.lines.join('\n')||'(暂无日志)';
+    document.getElementById('logViewer').scrollTop=document.getElementById('logViewer').scrollHeight;
+  }catch(e){document.getElementById('logViewer').textContent='加载失败: '+e.message}
+}
+var pricingData={};
+async function loadPricing(){
+  try{pricingData=await fetch('/api/pricing/get').then(function(r){return r.json()});renderPricing();}
+  catch(e){toast('加载定价失败',false)}
+}
+function renderPricing(){
+  var c=document.getElementById('pricingBody');
+  var providers=Object.keys(pricingData).sort();
+  if(providers.length===0){
+    c.innerHTML='<div style="color:var(--mu);padding:20px;text-align:center">还没有定价配置</div>';
+    return;
+  }
+  var html='';
+  providers.forEach(function(pn){
+    var models=pricingData[pn];
+    html+='<div class="pform" style="margin-bottom:12px"><h3 style="margin-bottom:10px;color:#fff">🏷 '+esc(pn)+' <button class="btn small danger" onclick="delProvPricing(\''+esc(pn)+'\')" style="float:right">🗑 删除</button></h3><table class="prtable"><thead><tr><th>模型</th><th>输入价格 ($/1M)</th><th>输出价格 ($/1M)</th><th></th></tr></thead><tbody>';
+    var mks=Object.keys(models).filter(function(k){return k!=='default'}).sort();
+    mks.forEach(function(mk){
+      html+='<tr><td class="pm">'+esc(mk)+'</td><td><input type="number" step="0.01" min="0" value="'+(models[mk].input||0)+'" data-provider="'+esc(pn)+'" data-model="'+esc(mk)+'" data-field="input" onchange="onPricingChange()"></td><td><input type="number" step="0.01" min="0" value="'+(models[mk].output||0)+'" data-provider="'+esc(pn)+'" data-model="'+esc(mk)+'" data-field="output" onchange="onPricingChange()"></td><td><button class="btn small danger" onclick="delModelPricing(\''+esc(pn)+'\',\''+esc(mk)+'\')">✕</button></td></tr>';
+    });
+    var df=models['default']||{input:0,output:0};
+    html+='<tr><td class="pm" style="color:'+esc(pn)+'">💡 默认</td><td><input type="number" step="0.01" min="0" value="'+df.input+'" data-provider="'+esc(pn)+'" data-model="default" data-field="input" onchange="onPricingChange()"></td><td><input type="number" step="0.01" min="0" value="'+df.output+'" data-provider="'+esc(pn)+'" data-model="default" data-field="output" onchange="onPricingChange()"></td><td></td></tr>';
+    html+='</tbody></table><div class="btn-group" style="margin-top:8px"><button class="btn small" onclick="addModelPricing(\''+esc(pn)+'\')">+ 添加模型价格</button></div></div>';
+  });
+  c.innerHTML=html;
+}
+function onPricingChange(){
+  document.querySelectorAll('#tab-pricing input[data-provider]').forEach(function(inp){
+    var pn=inp.dataset.provider;
+    var mk=inp.dataset.model;
+    var fd=inp.dataset.field;
+    var val=parseFloat(inp.value)||0;
+    if(!pricingData[pn])pricingData[pn]={};
+    if(!pricingData[pn][mk])pricingData[pn][mk]={input:0,output:0};
+    pricingData[pn][mk][fd]=val;
+  });
+}
+function addPricing(){
+  var name=prompt('输入 Provider 名称（需与 API 配置中的名称一致）:');
+  if(!name)return;
+  if(!pricingData[name])pricingData[name]={default:{input:0,output:0}};
+  renderPricing();
+  toast('已添加 '+name,true);
+}
+function delProvPricing(pn){
+  if(!confirm('删除 '+pn+' 的所有定价？'))return;
+  delete pricingData[pn];
+  renderPricing();
+  toast(pn+' 定价已删除',true);
+}
+function addModelPricing(pn){
+  var name=prompt('模型名（如 agnes-2.0-flash）:');
+  if(!name)return;
+  if(!pricingData[pn])pricingData[pn]={};
+  pricingData[pn][name]={input:0,output:0};
+  renderPricing();
+  toast('已添加模型 '+name,true);
+}
+function delModelPricing(pn,mk){
+  if(!confirm('删除 '+mk+' 的价格？'))return;
+  delete pricingData[pn][mk];
+  renderPricing();
+}
+async function savePricing(){
+  onPricingChange();
+  try{
+    var r=await fetch('/api/pricing/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(pricingData)}).then(function(r){return r.json()});
+    if(r.ok){toast('定价已保存',true);loadPricing();}
+    else toast('保存失败',false);
+  }catch(e){toast('保存错误',false)}
+}
+loadM();setInterval(loadM,10000);
+</script></body></html>

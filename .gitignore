@@ -1,0 +1,5 @@
+data/
+config.json
+.DS_Store
+*.bak
+.claude/
