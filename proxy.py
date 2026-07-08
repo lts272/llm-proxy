@@ -71,6 +71,16 @@ def write_log(msg):
     except:
         pass
 
+def strip_cache_control(obj):
+    """Recursively remove cache_control from dicts. Destructive to input."""
+    if isinstance(obj, dict):
+        obj.pop("cache_control", None)
+        for v in obj.values():
+            strip_cache_control(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            strip_cache_control(v)
+
 def extract_anth_tokens(data_str):
     tokens = {"input": 0, "output": 0}
     for line in data_str.split("\n"):
@@ -286,19 +296,20 @@ class Handler(BaseHTTPRequestHandler):
     def _proxy_stream(self, p, path, body_str):
         base = p["base_url"].rstrip("/"); url = self._build_url(base, path)
         ptype = p.get("type", "openai"); api_key = p.get("api_key", "")
-        cmd = ["curl", "-s", "-N", "--max-time", "300", "-H", "Content-Type: application/json"]
+        cmd = ["curl", "-s", "-N", "--max-time", "300", "-H", "Content-Type: application/json", "--data-binary", "@-", url]
         if ptype == "anthropic":
             cmd += ["-H", f"x-api-key: {api_key}", "-H", "anthropic-version: 2023-06-01"]
         else:
             cmd += ["-H", f"Authorization: Bearer {api_key}"]
-        cmd += ["-d", body_str, url]
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
         self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
         try:
-            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            proc.stdin.write(body_str.encode())
+            proc.stdin.close()
             all_data = b""
             while True:
                 chunk = proc.stdout.read(4096)
@@ -392,6 +403,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._err(502,"No provider configured")
         if isinstance(body, dict) and remap_model:
             body["model"] = remap_model
+        # Strip cache_control for providers that don't support it (e.g. DeepSeek-Anthropic)
+        if isinstance(body, dict):
+            strip_cache_control(body)
         if isinstance(body, dict) and body.get("stream"):
             self._proxy_stream(p, path, json.dumps(body))
         else:
