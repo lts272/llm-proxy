@@ -107,18 +107,41 @@ def find_provider(path, body):
     cfg = load_config()
     provs = cfg.get("providers",[])
     enabled = [p for p in provs if p.get("enabled",True)]
-    # Extract model name from request body
-    model = None
-    if isinstance(body, dict):
-        model = body.get("model","")
+    model = body.get("model","") if isinstance(body, dict) else None
 
     def _proto_match(p):
-        """Check if provider's protocol type matches the request path."""
         pt = p.get("type","openai")
         is_anth_path = "/v1/messages" in path
         if pt == "anthropic" and is_anth_path: return True
         if pt == "openai" and not is_anth_path: return True
         return False
+
+    def _provider_supports(p, m):
+        """Check if provider supports the requested model (exact, wildcard, or model_map key)."""
+        if not m: return False
+        for pat in p.get("models", []):
+            if pat == m: return True
+            if pat.endswith("*") and m.startswith(pat[:-1]): return True
+        if m in (p.get("model_map", {}) or {}): return True
+        return False
+
+    def _provider_unsupported(p, m):
+        """True if m is non-empty and provider doesn't support it (used to reject unmappable fallback)."""
+        return bool(m) and not _provider_supports(p, m)
+
+    def _substitute(p, m):
+        """Pick a default model from the provider's config (used when requested model is unsupported).
+        Returns None if provider has no concrete model to substitute with (only wildcards, no model_map)."""
+        if m and _provider_supports(p, m):
+            return m
+        # Prefer first model_map value (the actual upstream model name)
+        mappings = p.get("model_map", {}) or {}
+        if mappings:
+            return next(iter(mappings.values()))
+        # Else first concrete model from patterns (skip wildcards)
+        patterns = p.get("models", []) or []
+        concrete = next((x for x in patterns if x and "*" not in x), None)
+        return concrete  # ← 如果没有具体模型，返回 None 让调用方决定
 
     # 1) Match by model pattern (collect all, prefer protocol match)
     if model:
@@ -131,11 +154,10 @@ def find_provider(path, body):
                 elif pat.endswith("*") and model.startswith(pat[:-1]):
                     matches.append(p); break
         if matches:
-            # Prefer protocol-matching provider when multiple match
             proto_matches = [p for p in matches if _proto_match(p)]
             p = proto_matches[0] if proto_matches else matches[0]
             return (p, model)
-    # 2) Match by model mapping (remap mismatched model to provider's model)
+    # 2) Match by model mapping
     if model:
         for p in enabled:
             mappings = p.get("model_map",{})
@@ -145,13 +167,19 @@ def find_provider(path, body):
     for p in enabled:
         parsed = urlparse(p.get("base_url",""))
         bp = parsed.path.rstrip("/") if parsed.path else ""
-        if bp and path.startswith(bp): return (p, model)
+        if bp and path.startswith(bp):
+            return (p, _substitute(p, model))
     # 4) Match by protocol type
     for p in enabled:
-        if p.get("type")=="anthropic" and "/v1/messages" in path: return (p, model)
-        if p.get("type")=="openai" and "/v1/" in path: return (p, model)
+        if p.get("type")=="anthropic" and "/v1/messages" in path:
+            return (p, _substitute(p, model))
+        if p.get("type")=="openai" and "/v1/" in path:
+            return (p, _substitute(p, model))
     # 5) Fallback
-    return (enabled[0], model) if enabled else (None, None)
+    if enabled:
+        p = enabled[0]
+        return (p, _substitute(p, model))
+    return (None, None)
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,f,*a): pass
@@ -401,8 +429,13 @@ class Handler(BaseHTTPRequestHandler):
         if p is None:
             write_log(f"POST {path} | ERR 502 | No provider configured")
             return self._err(502,"No provider configured")
+        # If find_provider returned a model, the provider asked for a substitution
+        # — apply it. If remap_model is None, the original model is fine (exact/wildcard match).
         if isinstance(body, dict) and remap_model:
             body["model"] = remap_model
+        elif isinstance(body, dict) and remap_model is None and _provider_unsupported(p, body.get("model","")):
+            write_log(f"POST {path} → {p['name']} | ERR 502 | Model '{body.get('model')}' not supported by provider")
+            return self._err(502, f"Model '{body.get('model')}' not supported by provider '{p['name']}'. Add it to models/model_map.")
         # Strip cache_control for providers that don't support it (e.g. DeepSeek-Anthropic)
         if isinstance(body, dict):
             strip_cache_control(body)
