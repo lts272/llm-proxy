@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """时雨LLM API Proxy v4"""
-import json, sqlite3, time, sys, os, subprocess
+import json, sqlite3, time, sys, os, subprocess, tempfile
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from socketserver import ThreadingMixIn
 from urllib.request import Request, urlopen
@@ -71,6 +71,27 @@ def write_log(msg):
     except:
         pass
 
+def build_curl_cmd(url, headers, max_time=900):
+    """Build a curl command that uses a -K config file for headers/url.
+    Avoids macOS ARG_MAX (≈256KB) when api_key + headers are long.
+    The request body is streamed via stdin ('@-')."""
+    cfg = tempfile.NamedTemporaryFile('w', delete=False, suffix='.curl')
+    try:
+        cfg.write(f'url = "{url}"\n')
+        cfg.write('request = "POST"\n')
+        for k, v in headers.items():
+            # Escape backslashes and double quotes per curl config syntax
+            v_esc = v.replace('\\', '\\\\').replace('"', '\\"')
+            cfg.write(f'header = "{k}: {v_esc}"\n')
+        cfg.write('data-binary = "@-"\n')
+        cfg.close()
+        return ["curl", "-s", "-N", "--max-time", str(max_time), "-K", cfg.name], cfg.name
+    except Exception:
+        try: os.unlink(cfg.name)
+        except: pass
+        raise
+
+
 def strip_cache_control(obj):
     """Recursively remove cache_control from dicts. Destructive to input."""
     if isinstance(obj, dict):
@@ -82,23 +103,29 @@ def strip_cache_control(obj):
             strip_cache_control(v)
 
 def extract_anth_tokens(data_str):
+    """Extract tokens from Anthropic SSE stream.
+    Handles: message_start/message_delta/message_stop, OpenAI flat usage,
+    and unusual delta.usage placements seen on some upstreams."""
     tokens = {"input": 0, "output": 0}
     for line in data_str.split("\n"):
-        if line.startswith("data: "):
-            try:
-                d = json.loads(line[6:])
-                if d.get("type") == "message_start":
-                    tokens["input"] = d.get("message",{}).get("usage",{}).get("input_tokens",0)
-                elif d.get("type") == "message_delta":
-                    tokens["output"] = d.get("usage",{}).get("output_tokens",0)
-                # Also handle OpenAI-style chunks (flat usage at top level)
-                usage = d.get("usage")
-                if usage:
-                    if not tokens["input"]:
-                        tokens["input"] = usage.get("prompt_tokens") or usage.get("input_tokens", 0)
-                    if not tokens["output"]:
-                        tokens["output"] = usage.get("completion_tokens") or usage.get("output_tokens", 0)
-            except: pass
+        if not line.startswith("data: "): continue
+        payload = line[6:]
+        if payload == "[DONE]": continue
+        try:
+            d = json.loads(payload)
+        except: continue
+        # Locate usage in any of the common positions
+        usage = (
+            d.get("usage")
+            or d.get("message", {}).get("usage")
+            or d.get("delta", {}).get("usage")
+        )
+        if not usage: continue
+        if not tokens["input"]:
+            tokens["input"] = usage.get("prompt_tokens") or usage.get("input_tokens", 0)
+        # output_tokens can arrive in message_delta OR message_stop (final)
+        if d.get("type") in ("message_delta", "message_stop") or usage.get("completion_tokens") or usage.get("output_tokens"):
+            tokens["output"] = usage.get("completion_tokens") or usage.get("output_tokens", 0)
     return tokens
 
 def find_provider(path, body):
@@ -324,18 +351,24 @@ class Handler(BaseHTTPRequestHandler):
     def _proxy_stream(self, p, path, body_str):
         base = p["base_url"].rstrip("/"); url = self._build_url(base, path)
         ptype = p.get("type", "openai"); api_key = p.get("api_key", "")
-        cmd = ["curl", "-s", "-N", "--max-time", "300", "-H", "Content-Type: application/json", "--data-binary", "@-", url]
         if ptype == "anthropic":
-            cmd += ["-H", f"x-api-key: {api_key}", "-H", "anthropic-version: 2023-06-01"]
+            headers = {"x-api-key": api_key, "anthropic-version": "2023-06-01", "Content-Type": "application/json"}
         else:
-            cmd += ["-H", f"Authorization: Bearer {api_key}"]
+            headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+        try:
+            cmd, cfg_path = build_curl_cmd(url, headers, max_time=900)
+        except Exception as e:
+            write_log(f"POST {path} → {p['name']} | STREAM SETUP ERROR: {e}")
+            self._err(500, f"curl setup failed: {e}")
+            return
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
         self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
+        client_disconnected = False
         try:
-            proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             proc.stdin.write(body_str.encode())
             proc.stdin.close()
             all_data = b""
@@ -344,33 +377,48 @@ class Handler(BaseHTTPRequestHandler):
                 if not chunk: break
                 all_data += chunk
                 try: self.wfile.write(chunk); self.wfile.flush()
-                except: break
-            proc.wait()
+                except (BrokenPipeError, ConnectionResetError):
+                    client_disconnected = True
+                    break
+            # Drain stderr (best-effort) so we can surface upstream error messages
+            try:
+                serr = proc.stderr.read().decode("utf-8", errors="replace").strip()
+            except: serr = ""
+            try: proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
             model = json.loads(body_str).get("model","unknown")
             if ptype == "anthropic":
                 tokens = extract_anth_tokens(all_data.decode("utf-8", errors="replace"))
-                log_request(p["name"], model, path, tokens["input"], tokens["output"], 200)
-                write_log(f"POST {path} → {p['name']} | model={model} | 200 | in={tokens['input']} out={tokens['output']}")
             else:
-                # Parse OpenAI SSE stream for usage (兼容 Anthropic 格式)
+                # OpenAI-style stream parser (also covers Anthropic-style nested usage)
                 pt = 0; ct = 0
                 for line in all_data.decode("utf-8", errors="replace").split("\n"):
-                    if line.startswith("data: ") and line[6:] != "[DONE]":
-                        try:
-                            chunk = json.loads(line[6:])
-                            # Try top-level usage first (OpenAI format)
-                            usage = chunk.get("usage")
-                            # Anthropic message_start nests usage under message
-                            if not usage:
-                                usage = chunk.get("message", {}).get("usage")
-                            if usage:
-                                pt = usage.get("prompt_tokens") or usage.get("input_tokens", pt or 0)
-                                ct = usage.get("completion_tokens") or usage.get("output_tokens", ct or 0)
-                        except: pass
-                log_request(p["name"], model, path, pt, ct, 200)
-                write_log(f"POST {path} → {p['name']} | model={model} | 200 | in={pt} out={ct}")
+                    if not line.startswith("data: "): continue
+                    payload = line[6:]
+                    if payload == "[DONE]": continue
+                    try: chunk = json.loads(payload)
+                    except: continue
+                    usage = chunk.get("usage") or chunk.get("message", {}).get("usage") or chunk.get("delta", {}).get("usage")
+                    if not usage: continue
+                    pt = usage.get("prompt_tokens") or usage.get("input_tokens", pt or 0)
+                    ct = usage.get("completion_tokens") or usage.get("output_tokens", ct or 0)
+                tokens = {"input": pt, "output": ct}
+            # Status: 499 if client disconnected AND no output produced; 200 otherwise
+            if client_disconnected and tokens["input"] == 0 and tokens["output"] == 0:
+                log_request(p["name"], model, path, 0, 0, 499)
+                write_log(f"POST {path} → {p['name']} | model={model} | 499 (client disconnected) | in=0 out=0")
+            else:
+                status = 200 if not client_disconnected else 499
+                log_request(p["name"], model, path, tokens["input"], tokens["output"], status)
+                tag = "" if not client_disconnected else " (client disconnected mid-stream)"
+                write_log(f"POST {path} → {p['name']} | model={model} | {status}{tag} | in={tokens['input']} out={tokens['output']}")
         except Exception as e:
             write_log(f"POST {path} → {p['name']} | STREAM ERROR: {e}")
+        finally:
+            try: os.unlink(cfg_path)
+            except: pass
 
     def _proxy_nonstream(self, p, path, body):
         base = p["base_url"].rstrip("/"); url = self._build_url(base, path)
@@ -382,7 +430,7 @@ class Handler(BaseHTTPRequestHandler):
             headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
         try:
             req = Request(url, data=data, headers=headers)
-            resp = urlopen(req, timeout=180)
+            resp = urlopen(req, timeout=600)
             raw = resp.read()
             result = json.loads(raw)
             st = resp.status
