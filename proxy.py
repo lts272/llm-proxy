@@ -182,8 +182,8 @@ def find_provider(path, body):
                     matches.append(p); break
         if matches:
             proto_matches = [p for p in matches if _proto_match(p)]
-            p = proto_matches[0] if proto_matches else matches[0]
-            return (p, model)
+            if proto_matches:
+                return (proto_matches[0], model)
     # 2) Match by model mapping
     if model:
         for p in enabled:
