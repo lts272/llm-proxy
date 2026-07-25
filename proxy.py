@@ -128,6 +128,19 @@ def extract_anth_tokens(data_str):
             tokens["output"] = usage.get("completion_tokens") or usage.get("output_tokens", 0)
     return tokens
 
+def _provider_supports(p, m):
+    """Check if provider supports the requested model (exact, wildcard, or model_map key)."""
+    if not m: return False
+    for pat in p.get("models", []):
+        if pat == m: return True
+        if pat.endswith("*") and m.startswith(pat[:-1]): return True
+    if m in (p.get("model_map", {}) or {}): return True
+    return False
+
+def _provider_unsupported(p, m):
+    """True if m is non-empty and provider doesn't support it (used to reject unmappable fallback)."""
+    return bool(m) and not _provider_supports(p, m)
+
 def find_provider(path, body):
     """Returns (provider, resolved_model) or (None, None).
     resolved_model is the actual model to send (after mapping)."""
@@ -142,19 +155,6 @@ def find_provider(path, body):
         if pt == "anthropic" and is_anth_path: return True
         if pt == "openai" and not is_anth_path: return True
         return False
-
-    def _provider_supports(p, m):
-        """Check if provider supports the requested model (exact, wildcard, or model_map key)."""
-        if not m: return False
-        for pat in p.get("models", []):
-            if pat == m: return True
-            if pat.endswith("*") and m.startswith(pat[:-1]): return True
-        if m in (p.get("model_map", {}) or {}): return True
-        return False
-
-    def _provider_unsupported(p, m):
-        """True if m is non-empty and provider doesn't support it (used to reject unmappable fallback)."""
-        return bool(m) and not _provider_supports(p, m)
 
     def _substitute(p, m):
         """Pick a default model from the provider's config (used when requested model is unsupported).
