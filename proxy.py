@@ -293,6 +293,208 @@ class Handler(BaseHTTPRequestHandler):
                 else: self._json({"ok":False,"status":0,"error":str(last_err)})
         else: return self._err(400,f"Unknown type: {pt}")
 
+    def _api_discover_all(self, body):
+        """Discover models + reference pricing for all (or specified) enabled providers.
+        POST body (optional): {names: ["DeepSeek", "Kimi"]} — if absent, all enabled."""
+        cfg = load_config()
+        providers = [p for p in cfg.get("providers", []) if p.get("enabled", True)]
+        if isinstance(body, dict) and isinstance(body.get("names"), list) and body["names"]:
+            wanted = set(body["names"])
+            providers = [p for p in providers if p.get("name") in wanted]
+
+        # Load reference pricing table
+        ref_path = DATA_DIR / "pricing_reference.json"
+        ref = {}
+        if ref_path.exists():
+            try:
+                with open(ref_path) as f: ref = json.load(f)
+            except: pass
+
+        def _match_pricing(name):
+            if not name: return None
+            refs = ref.get("providers", {})
+            if name in refs: return refs[name]
+            low = name.lower()
+            for k in refs:
+                if k.lower() == low: return refs[k]
+            for k in refs:
+                if low in k.lower(): return refs[k]
+            return None
+
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        results = []
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            futs = {}
+            for p in providers:
+                futs[ex.submit(self._discover_inner, p)] = p
+            for fut in as_completed(futs):
+                results.append(fut.result())
+
+        # Sort by provider name for stable UI
+        results.sort(key=lambda r: (r.get("provider") or "").lower())
+        return self._json({"ok": True, "count": len(results), "results": results})
+
+    def _discover_inner(self, p):
+        """Helper for _api_discover_all — discover models for one provider without writing to wire."""
+        body = {"base_url": p.get("base_url"), "api_key": p.get("api_key"), "type": p.get("type", "openai")}
+        pt = body["type"]
+        base = (body.get("base_url") or "").rstrip("/")
+        if not base:
+            return {"provider": p.get("name"), "ok": False, "error": "no base_url", "models": []}
+        if pt == "openai":
+            candidates = ["/models", "/v1/models"]
+        else:
+            candidates = ["/v1/models", "/models"]
+        if pt == "anthropic":
+            hdrs = {"x-api-key": body["api_key"] or "", "anthropic-version": "2023-06-01"}
+        else:
+            hdrs = {"Authorization": f"Bearer {body['api_key']}"} if body.get("api_key") else {}
+        ids = []
+        err = None
+        for ep in candidates:
+            try:
+                req = Request(base + ep, headers=hdrs)
+                resp = urlopen(req, timeout=10)
+                raw = resp.read()
+                data = json.loads(raw)
+                if isinstance(data, dict):
+                    arr = data.get("data") or data.get("models") or []
+                elif isinstance(data, list):
+                    arr = data
+                else:
+                    arr = []
+                for it in arr if isinstance(arr, list) else []:
+                    if isinstance(it, dict):
+                        mid = it.get("id") or it.get("name") or it.get("model")
+                        if mid: ids.append(str(mid))
+                    elif isinstance(it, str):
+                        ids.append(it)
+                if ids:
+                    seen = set(); uniq = []
+                    for x in ids:
+                        if x not in seen: seen.add(x); uniq.append(x)
+                    ids = sorted(uniq)
+                    err = None
+                    break
+            except HTTPError as e:
+                err = f"{ep} → HTTP {e.code}"
+            except Exception as e:
+                err = f"{ep} → {type(e).__name__}"
+        pricing_ref = self._ref_pricing_lookup(p.get("name"))
+        return {
+            "provider": p.get("name"),
+            "type": pt,
+            "base_url": p.get("base_url"),
+            "ok": bool(ids),
+            "error": err if not ids else None,
+            "models": ids,
+            "pricing_ref_provider": pricing_ref.get("name") if pricing_ref else None,
+            "pricing_models": pricing_ref.get("models", {}) if pricing_ref else {},
+        }
+
+    def _ref_pricing_lookup(self, name):
+        if not name: return None
+        ref_path = DATA_DIR / "pricing_reference.json"
+        if not ref_path.exists(): return None
+        try:
+            with open(ref_path) as f: ref = json.load(f)
+        except: return None
+        refs = ref.get("providers", {})
+        if name in refs:
+            return {"name": name, "models": {k:v for k,v in refs[name].items() if not k.startswith("_")}}
+        low = name.lower()
+        for k in refs:
+            if k.lower() == low:
+                return {"name": k, "models": {kk:vv for kk,vv in refs[k].items() if not kk.startswith("_")}}
+        for k in refs:
+            if low in k.lower():
+                return {"name": k, "models": {kk:vv for kk,vv in refs[k].items() if not kk.startswith("_")}}
+        return None
+
+    def _api_discover(self, body):
+        """Fetch upstream model list. POST {base_url, api_key, type}.
+        Supports openai (/models) and anthropic-compatible (/v1/models or /models) endpoints."""
+        if not isinstance(body, dict): return self._err(400, "Invalid JSON")
+        base = (body.get("base_url") or "").rstrip("/")
+        key = body.get("api_key") or ""
+        pt = body.get("type", "openai")
+        if not base: return self._err(400, "Missing base_url")
+
+        # Frontend marker for reusing a saved provider's key by name
+        if key.startswith("__USE_SAVED__:"):
+            target = key.split(":", 1)[1]
+            cfg = load_config()
+            for sp in cfg.get("providers", []):
+                if sp.get("name") == target:
+                    key = sp.get("api_key", "")
+                    break
+            if not key:
+                return self._json({"ok": False, "error": f"No saved key for provider '{target}'"})
+
+        # Try endpoint variants in order
+        candidates = []
+        if pt == "openai":
+            candidates = ["/models", "/v1/models"]
+        else:
+            # anthropic-compatible: most vendors expose /v1/models (OpenAI compat layer)
+            candidates = ["/v1/models", "/models"]
+
+        # Build headers
+        if pt == "anthropic":
+            hdrs = {"x-api-key": key, "anthropic-version": "2023-06-01"}
+        else:
+            hdrs = {"Authorization": f"Bearer {key}"} if key else {}
+
+        last_err = None
+        for ep in candidates:
+            url = base + ep
+            try:
+                req = Request(url, headers=hdrs)
+                resp = urlopen(req, timeout=12)
+                raw = resp.read()
+                try: data = json.loads(raw)
+                except Exception:
+                    last_err = f"{url} → non-JSON response"
+                    continue
+                # Extract model IDs from common shapes
+                ids = []
+                if isinstance(data, dict):
+                    arr = data.get("data") or data.get("models") or []
+                    if isinstance(arr, list):
+                        for it in arr:
+                            if isinstance(it, dict):
+                                mid = it.get("id") or it.get("name") or it.get("model")
+                                if mid: ids.append(str(mid))
+                            elif isinstance(it, str):
+                                ids.append(it)
+                    # Some APIs return {"models": ["a", "b"]} flat
+                    if not ids and isinstance(arr, list) and arr and isinstance(arr[0], str):
+                        ids = arr
+                elif isinstance(data, list):
+                    for it in data:
+                        if isinstance(it, dict):
+                            mid = it.get("id") or it.get("name") or it.get("model")
+                            if mid: ids.append(str(mid))
+                        elif isinstance(it, str):
+                            ids.append(it)
+                if ids:
+                    # Dedup, sort
+                    seen = set(); uniq = []
+                    for x in ids:
+                        if x not in seen:
+                            seen.add(x); uniq.append(x)
+                    uniq.sort()
+                    return self._json({"ok": True, "endpoint": ep, "endpoint_url": url, "count": len(uniq), "models": uniq})
+                last_err = f"{url} → empty model list"
+            except HTTPError as e:
+                try: eb = e.read().decode()[:200]
+                except: eb = ""
+                last_err = f"{url} → HTTP {e.code}: {eb}"
+            except Exception as e:
+                last_err = f"{url} → {type(e).__name__}: {e}"
+
+        return self._json({"ok": False, "error": last_err or "All endpoints failed"})
+
     def _api_toggle(self, body):
         if not isinstance(body,dict): return self._err(400,"Invalid JSON")
         name = body.get("name","")
@@ -323,6 +525,72 @@ class Handler(BaseHTTPRequestHandler):
     def _api_pricing_get(self):
         cfg = load_config()
         self._json(cfg.get("pricing",{}))
+
+    def _api_pricing_fetch(self, body):
+        """Return reference pricing for a provider from data/pricing_reference.json.
+        POST {provider_name, model_id?} — optional model_id filter.
+        Falls back to fuzzy match if exact provider name not found."""
+        if not isinstance(body, dict): return self._err(400, "Invalid JSON")
+        target = (body.get("provider_name") or "").strip()
+        model_filter = (body.get("model_id") or "").strip()
+        if not target: return self._err(400, "Missing provider_name")
+
+        ref_path = DATA_DIR / "pricing_reference.json"
+        if not ref_path.exists():
+            return self._json({"ok": False, "error": "pricing_reference.json missing"})
+        try:
+            with open(ref_path) as f: ref = json.load(f)
+        except Exception as e:
+            return self._json({"ok": False, "error": f"Failed to read reference: {e}"})
+
+        providers = ref.get("providers", {})
+        meta = ref.get("_meta", {})
+
+        # Exact → case-insensitive → fuzzy
+        chosen = None
+        if target in providers:
+            chosen = target
+        else:
+            low = target.lower()
+            for k in providers:
+                if k.lower() == low:
+                    chosen = k
+                    break
+        if chosen is None:
+            # Substring match
+            low = target.lower()
+            for k in providers:
+                if low in k.lower():
+                    chosen = k
+                    break
+        if chosen is None:
+            return self._json({
+                "ok": False,
+                "error": f"No reference pricing for '{target}'. Available: {', '.join(list(providers.keys())[:12])}"
+            })
+
+        models = providers[chosen] or {}
+        if model_filter:
+            # Filter to one (or matching) model(s)
+            items = {}
+            for mid, v in models.items():
+                if mid == "_placeholder": continue
+                if mid == model_filter or model_filter.lower() in mid.lower():
+                    items[mid] = v
+            models = items
+
+        # Strip internal keys
+        clean = {k: v for k, v in models.items() if not k.startswith("_")}
+
+        return self._json({
+            "ok": True,
+            "source": "static",
+            "provider": chosen,
+            "currency": meta.get("currency", "USD"),
+            "unit": meta.get("unit", "1M tokens"),
+            "count": len(clean),
+            "models": clean
+        })
 
     def _api_pricing_save(self, body):
         if not isinstance(body,dict): return self._err(400,"Invalid JSON")
@@ -466,9 +734,12 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path; body = self._rb()
         if path == "/api/providers/save": return self._api_save(body)
         if path == "/api/providers/test": return self._api_test(body)
+        if path == "/api/providers/discover": return self._api_discover(body)
+        if path == "/api/providers/discover_all": return self._api_discover_all(body)
         if path == "/api/providers/toggle": return self._api_toggle(body)
         if path == "/api/records/clear": return self._api_clear(body)
         if path == "/api/pricing/save": return self._api_pricing_save(body)
+        if path == "/api/pricing/fetch": return self._api_pricing_fetch(body)
         # count_tokens is not supported by upstream; return 501 explicitly
         if "/v1/messages/count_tokens" in path:
             self._json({"type":"error","error":{"type":"not_supported","message":"count_tokens is not supported by this proxy"}}, 501)

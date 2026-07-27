@@ -13,10 +13,15 @@
 - **Provider 管理** — 通过 UI 界面添加/编辑/测试/开关多个 API Provider
 - **价格配置** — Dashboard 上直接配置各 Provider/模型的价格（$/1M tokens）
 - **费用统计** — 按 Provider 和模型自动计算费用，今日/累计一目了然
+- **�� 自动发现模型** — Dashboard 一键向上游拉取模型列表，勾选后批量写入 `models`
+- **⚡ 一键发现所有** — 并发拉取所有 enabled Provider 的模型 + 自动匹配参考价
+- **�� 参考价表** — 内置 9 家厂商的定价参考（OpenAI / Anthropic / DeepSeek / Kimi / MiniMax 等）
+- **�� 币种切换** — 顶部一键 USD ⇄ CNY 切换显示（汇率 1 USD = 7.2 CNY，localStorage 记忆）
+- **�� 卡片内编辑** — 点编辑直接在 Provider 卡片下方展开表单，无需跳转
 - **开机自启** — macOS launchd 托管，后台静默运行
 - **零依赖** — 仅需 Python 3 标准库（及系统自带 curl），无需 pip install
 
-## 🎯 适用场景
+## �� 适用场景
 
 | 场景 | 说明 |
 |------|------|
@@ -26,7 +31,7 @@
 | 多 Provider 切换 | 一键开关不同 Provider，随时试试新模型不删旧配置 |
 | 本地开发 | 在本地测试不同 LLM API，不需要改代码里的 endpoint |
 
-## 📋 架构
+## �� 架构
 
 ```
 ┌──────────────┐     ┌─────────────────┐     ┌──────────────┐
@@ -43,7 +48,7 @@
                     └─────────────────┘
 ```
 
-## 🚀 安装
+## �� 安装
 
 ### 前置要求
 
@@ -65,7 +70,7 @@ mkdir -p data
 # 4. 配置 Provider（首次运行后通过 Dashboard 配置，或手动编辑 config.json）
 ```
 
-## 🏃 使用
+## �� 使用
 
 ### 启动
 
@@ -82,7 +87,7 @@ launchctl load ~/Library/LaunchAgents/com.shiyu.llm-proxy.plist
 
 ### 配置 Provider
 
-通过 Dashboard → 🔑 **API 配置** 标签页添加 Provider：
+通过 Dashboard → �� **API 配置** 标签页添加 Provider：
 
 | 字段 | 说明 | 示例 |
 |------|------|------|
@@ -112,7 +117,7 @@ Dashboard 中每个 Provider 卡片左侧有开关按钮：
 | 4️⃣ | 协议类型匹配 | Anthropic 请求 → Anthropic Provider |
 | 5️⃣ | 兜底 | 第一个启用的 Provider |
 
-> 💡 **模型映射**：当你想让某个 provider 替代另一个模型时使用。比如配置 `Agnes` 的 `model_map` 为 `{"deepseek-v4-pro": "agnes-2.0-flash"}`，关掉 DeepSeek 后，所有 `deepseek-v4-pro` 请求会自动转发给 Agnes。
+> �� **模型映射**：当你想让某个 provider 替代另一个模型时使用。比如配置 `Agnes` 的 `model_map` 为 `{"deepseek-v4-pro": "agnes-2.0-flash"}`，关掉 DeepSeek 后，所有 `deepseek-v4-pro` 请求会自动转发给 Agnes。
 
 ### 接入 AI 工具
 
@@ -133,9 +138,9 @@ curl -X POST http://localhost:8899/v1/messages \
   -d '{"model":"deepseek-v4-pro","max_tokens":100,"messages":[{"role":"user","content":"你好"}]}'
 ```
 
-## 📊 Dashboard 功能
+## �� Dashboard 功能
 
-### 📊 用量监控
+### �� 用量监控
 
 | 卡片 | 说明 |
 |------|------|
@@ -148,23 +153,31 @@ curl -X POST http://localhost:8899/v1/messages \
 
 - 支持分页浏览请求记录（10/20/50 条）
 - 可按全部/旧记录清空请求历史
+- **�� 币种切换**：顶部 USD ⇄ CNY 切换，监控卡和请求记录均跟随
 
-### 🔑 API 配置
+### �� API 配置
 
 - 添加/编辑/删除/开关 Provider
 - 一键测试连通性
 - 配置模型匹配规则
-- 编辑后需点击 **保存所有配置** 持久化
+- **�� 卡片内编辑**：点 ✏️ 编辑按钮直接在当前卡片下方展开编辑面板，无需跳转
+- **�� 发现模型**：在编辑面板内一键向上游拉取模型列表，勾选后自动写入"模型匹配"
+- **全选/单选**：模型复选框一键全选，勾选自动同步到输入框
+- 编辑后需点击 **�� 保存** 持久化
 
-### 💲 价格配置
+### �� 价格配置
 
 - 添加/编辑/删除 Provider 定价
 - 每个 Provider 下可配置多个模型的价格
 - 每个 Provider 有"默认"价格（未匹配模型的 fallback）
 - 单位：$/百万 tokens（1M tokens）
+- **�� 拉取参考价格**：按厂商名从内置参考价表取数据
+- **⚡ 一键发现所有**：并发拉取所有 enabled Provider 的上游模型 + 自动匹配参考价
+- 删除定价时**自动保存**，无需手动点保存
 - 价格修改实时生效，无需重启
+- **�� 币种切换**：监控卡、表格、拉价格面板均跟随 USD/CNY 切换
 
-### 📜 代理日志
+### �� 代理日志
 
 - 查看最近 200 行代理运行日志
 - 点击刷新获取最新日志
@@ -190,7 +203,7 @@ tail -f ~/llm-proxy/data/proxy.log
 tail -f ~/llm-proxy/data/proxy-error.log
 ```
 
-## 📁 文件结构
+## �� 文件结构
 
 ```
 ~/llm-proxy/
@@ -203,10 +216,11 @@ tail -f ~/llm-proxy/data/proxy-error.log
 └── data/
     ├── usage.db          # SQLite 用量数据库
     ├── proxy.log         # 运行日志
-    └── proxy-error.log   # 错误日志
+    ├── proxy-error.log   # 错误日志
+    └── pricing_reference.json  # 参考价表（gitignored）
 ```
 
-## 📝 配置参考
+## �� 配置参考
 
 ### config.json
 
@@ -261,9 +275,17 @@ tail -f ~/llm-proxy/data/proxy-error.log
 
 ### 价格配置
 
-价格支持通过 Dashboard 💲 价格配置标签页直接编辑，单位 **$/百万 Token（1M tokens）**。
+价格支持通过 Dashboard �� 价格配置标签页直接编辑，单位 **$/百万 Token（1M tokens）**。
 
 也可以直接编辑 `config.json` 的 `pricing` 字段，修改后下次请求自动生效，无需重启。
+
+### 参考价表
+
+`data/pricing_reference.json` 维护了 9 家主流厂商的定价参考数据，用于：
+- 「⚡ 一键发现所有」自动匹配 Provider 名称
+- 「�� 拉取参考价格」按厂商名查询
+
+该文件被 `.gitignore` 忽略，需要手动维护或直接通过 Dashboard 写入。
 
 ## ❓ 常见问题
 
@@ -285,6 +307,5 @@ A: 配置 Agnes 的 `model_map`（把需要的模型名映射过去），然后�
 **Q: 如何修改端口？**  
 A: 修改 `com.shiyu.llm-proxy.plist` 中的 `PORT` 环境变量，然后 `launchctl unload` + `load` 重启。
 
----
-
-**时雨LLM API** — 看得见每一分钱花在哪 🐟
+**Q: 币种切换汇率从哪里来？**  
+A: 固定
