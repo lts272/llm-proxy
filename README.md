@@ -5,6 +5,8 @@
 ## ✨ 功能
 
 - **多协议兼容** — 同时支持 OpenAI 兼容协议和 Anthropic 协议
+- **同一 Provider 多协议** — 一个 Provider 可同时勾选 OpenAI 兼容 + Anthropic，自动按请求协议选 base_url
+- **协议覆写**（`protocol_urls`）— 给同一 Provider 的不同协议分别指定 base_url
 - **智能模型路由** — 按模型名匹配 Provider，支持通配符 `deepseek-*` 和模型映射 `model_map`
 - **Provider 开关** — 每个 Provider 可独立启用/禁用，一键切换不删配置
 - **流式转发** — SSE 流式请求完整转发，延迟低
@@ -92,8 +94,9 @@ launchctl load ~/Library/LaunchAgents/com.shiyu.llm-proxy.plist
 | 字段 | 说明 | 示例 |
 |------|------|------|
 | 名称 | 自定义标识 | `DeepSeek` / `Agnes` |
-| 类型 | `OpenAI 兼容` 或 `Anthropic` | `OpenAI 兼容` |
-| Base URL | 上游 API 地址 | `https://api.openai.com/v1` |
+| 协议 | 可多选 `OpenAI 兼容` / `Anthropic` | 两者都勾 |
+| 默认 Base URL | 上游 API 地址（两个协议共用的兜底） | `https://api.deepseek.com` |
+| 协议覆写 | 各协议单独指定 URL（可选，留空用默认） | `{"openai":"...", "anthropic":"..."}` |
 | API Key | 你的 API 密钥 | `sk-...` |
 | 模型匹配 | 哪些模型路由到此 Provider（逗号分隔，支持 `*` 通配） | `deepseek-*` / `agnes-*` |
 
@@ -158,12 +161,17 @@ curl -X POST http://localhost:8899/v1/messages \
 ### 🔑 API 配置
 
 - 添加/编辑/删除/开关 Provider
+- **🌐 多协议**：一个 Provider 可同时勾选 OpenAI 兼容 + Anthropic，自动按请求协议路由
+- **🔀 协议覆写**：同一 Provider 的不同协议可分别指定 base_url（如 Anthropic 用 `https://api.moonshot.cn/anthropic`，OpenAI 用默认 URL）
+- **🟢 状态点持久化**：点 🔍 测试后，绿点/黄点保存到 config.json，刷新页面后保留
+- **📊 多协议测试**：多协议 Provider 点测试时，逐一测每个协议，分别返回结果（如 `openai:✓; anthropic:✗ 404`）
 - 一键测试连通性
 - 配置模型匹配规则
 - **📦 卡片内编辑**：点 ✏️ 编辑按钮直接在当前卡片下方展开编辑面板，无需跳转
 - **🔍 发现模型**：在编辑面板内一键向上游拉取模型列表，勾选后自动写入"模型匹配"
+- **🏷️ 标签式模型编辑**：模型匹配用 tag 显示，点 ✕ 单个移除；多模型时 `+N more` 折叠展开
 - **全选/单选**：模型复选框一键全选，勾选自动同步到输入框
-- 编辑后需点击 **💾 保存** 持久化
+- 编辑后需点击 **💾 保存** 持久化（保存后编辑框自动收起）
 
 ### 💲 价格配置
 
@@ -229,11 +237,23 @@ tail -f ~/llm-proxy/data/proxy-error.log
   "providers": [
     {
       "name": "DeepSeek",
-      "type": "openai",
-      "base_url": "http://preview.hangeek.tech",
+      "type": ["openai", "anthropic"],
+      "base_url": "https://api.deepseek.com",
       "api_key": "sk-xxx",
       "enabled": true,
-      "models": ["deepseek-*"]
+      "models": ["deepseek-*"],
+      "protocol_urls": {
+        "openai": "https://api.deepseek.com",
+        "anthropic": "https://api.deepseek.com"
+      }
+    },
+    {
+      "name": "Kimi",
+      "type": "anthropic",
+      "base_url": "https://api.moonshot.cn/anthropic",
+      "api_key": "sk-xxx",
+      "enabled": true,
+      "models": ["kimi-*"]
     },
     {
       "name": "Agnes",
@@ -265,13 +285,17 @@ tail -f ~/llm-proxy/data/proxy-error.log
 | 字段 | 说明 |
 |------|------|
 | `name` | Provider 名称，用于显示和路由 |
-| `type` | `openai`（OpenAI 兼容）或 `anthropic` |
-| `base_url` | 上游 API 地址 |
+| `type` | `openai`（OpenAI 兼容）/ `anthropic`，**支持字符串或数组**（同时支持多协议） |
+| `base_url` | 上游 API 地址（默认 base_url，兜底） |
+| `protocol_urls` | 可选，各协议单独的 base_url 覆写，`{"openai":"...", "anthropic":"..."}` |
 | `api_key` | API 密钥 |
 | `enabled` | 是否启用（开关） |
 | `models` | 模型匹配规则，支持通配符 `*` |
 | `model_map` | 模型名映射表，`{"请求模型": "实际发送模型"}` |
+| `last_test` | 最近一次测试结果（`ok`/`summary`/`at`），自动写入 |
 | `pricing` | 按 Provider → 模型配置价格，`default` 为兜底 |
+
+> **多协议 Provider 示例**：当一个 Provider 同时支持 OpenAI 和 Anthropic 请求时，`type` 用 `["openai", "anthropic"]`，中转站会根据客户端请求协议自动选择对应的 base_url。如果某个协议需要不同的 endpoint，用 `protocol_urls` 单独覆写。
 
 ### 价格配置
 

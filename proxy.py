@@ -148,13 +148,15 @@ def find_provider(path, body):
     provs = cfg.get("providers",[])
     enabled = [p for p in provs if p.get("enabled",True)]
     model = body.get("model","") if isinstance(body, dict) else None
+    req_proto = "anthropic" if "/v1/messages" in path else "openai"
+
+    def _types(p):
+        """Return list of protocols this provider supports. Accepts str or list."""
+        t = p.get("type", "openai")
+        return t if isinstance(t, list) else [t]
 
     def _proto_match(p):
-        pt = p.get("type","openai")
-        is_anth_path = "/v1/messages" in path
-        if pt == "anthropic" and is_anth_path: return True
-        if pt == "openai" and not is_anth_path: return True
-        return False
+        return req_proto in _types(p)
 
     def _substitute(p, m):
         """Pick a default model from the provider's config (used when requested model is unsupported).
@@ -198,9 +200,9 @@ def find_provider(path, body):
             return (p, _substitute(p, model))
     # 4) Match by protocol type
     for p in enabled:
-        if p.get("type")=="anthropic" and "/v1/messages" in path:
+        if "anthropic" in _types(p) and "/v1/messages" in path:
             return (p, _substitute(p, model))
-        if p.get("type")=="openai" and "/v1/" in path:
+        if "openai" in _types(p) and "/v1/" in path:
             return (p, _substitute(p, model))
     # 5) Fallback
     if enabled:
@@ -210,6 +212,19 @@ def find_provider(path, body):
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,f,*a): pass
+    def _resolve_proto(self, p, path):
+        """Determine effective protocol + base_url for this request.
+        Honors provider's 'protocol_urls' override for the incoming protocol."""
+        req_proto = "anthropic" if "/v1/messages" in path else "openai"
+        types = p.get("type")
+        if isinstance(types, list):
+            ptype = req_proto if req_proto in types else (types[0] if types else "openai")
+        else:
+            ptype = types or "openai"
+        # Allow per-protocol base_url override
+        pu = p.get("protocol_urls", {}) or {}
+        base = (pu.get(req_proto) or p.get("base_url") or "").rstrip("/")
+        return ptype, base
     def _build_url(self, base, path):
         """Smart URL join: avoid double /v1 prefix."""
         bp = urlparse(base)
@@ -252,9 +267,23 @@ class Handler(BaseHTTPRequestHandler):
             if not p.get("name"): return self._err(400,"Need name")
             if not p.get("api_key"): return self._err(400,f"{p.get('name')} needs api_key")
             if not p.get("base_url"): return self._err(400,f"{p.get('name')} needs base_url")
-            p.setdefault("type","openai")
+            t = p.get("type","openai")
+            # Normalize type to list
+            if isinstance(t, str):
+                t = [t]
+            elif not isinstance(t, list):
+                t = ["openai"]
+            p["type"] = t
             p.setdefault("enabled",True)
-            clean.append({k:v for k,v in p.items() if k in ("name","type","base_url","api_key","enabled","models","model_map")})
+            # Filter protocol_urls to only keep valid entries
+            pu = p.get("protocol_urls") or {}
+            if not isinstance(pu, dict):
+                pu = {}
+            clean_pu = {k:v for k,v in pu.items() if k in ("openai","anthropic") and v}
+            clean_p = {k:v for k,v in p.items() if k in ("name","type","base_url","api_key","enabled","models","model_map","protocol_urls","last_test")}
+            if clean_pu:
+                clean_p["protocol_urls"] = clean_pu
+            clean.append(clean_p)
         cfg = load_config()
         cfg["providers"] = clean
         save_config(cfg)
@@ -263,35 +292,81 @@ class Handler(BaseHTTPRequestHandler):
     def _api_test(self, body):
         if not isinstance(body,dict): return self._err(400,"Invalid JSON")
         name = body.get("name",""); key = body.get("api_key","")
-        base = body.get("base_url","").rstrip("/"); pt = body.get("type","openai")
-        if pt == "openai":
+        base_raw = body.get("base_url","").rstrip("/")
+        pt_raw = body.get("type","openai")
+        # Accept str or list (multi-protocol provider).
+        if isinstance(pt_raw, list):
+            protocols = pt_raw if pt_raw else ["openai"]
+        else:
+            protocols = [pt_raw]
+
+        # Honor protocol_urls override
+        pu = body.get("protocol_urls") or {}
+        results = {}
+        any_ok = False
+        for proto in protocols:
+            test_base = (pu.get(proto) or base_raw).rstrip("/")
             try:
-                resp = urlopen(Request(f"{base}/models", headers={"Authorization":f"Bearer {key}"}), timeout=15)
-                self._json({"ok":True,"status":resp.status,"name":name})
+                if proto == "openai":
+                    resp = urlopen(Request(f"{test_base}/models", headers={"Authorization":f"Bearer {key}"}), timeout=15)
+                    results[proto] = {"ok":True,"status":resp.status}
+                    any_ok = True
+                elif proto == "anthropic":
+                    test_models = ["deepseek-v4-flash", "claude-3-haiku-20240307"]
+                    anth_ok = False; anth_err = None
+                    for tm in test_models:
+                        try:
+                            resp = urlopen(Request(f"{test_base}/v1/messages",
+                                data=json.dumps({"model":tm,"max_tokens":1,"messages":[{"role":"user","content":"hi"}]}).encode(),
+                                headers={"x-api-key":key,"anthropic-version":"2023-06-01","Content-Type":"application/json"}), timeout=15)
+                            results[proto] = {"ok":True,"status":resp.status,"tested_model":tm}
+                            anth_ok = True
+                            any_ok = True
+                            break
+                        except HTTPError as e:
+                            try:
+                                eb = e.read().decode()[:300]
+                                if eb.lstrip().startswith("<"): eb = f"HTML response (status {e.code})"
+                            except: eb = ""
+                            anth_err = {"status":e.code,"error":eb}
+                        except Exception as e:
+                            anth_err = {"status":0,"error":str(e)}
+                    if not anth_ok:
+                        results[proto] = {"ok":False, **(anth_err or {"status":0,"error":"unknown"})}
+                else:
+                    results[proto] = {"ok":False,"status":0,"error":f"Unknown protocol: {proto}"}
             except HTTPError as e:
-                try: eb = e.read().decode()[:300]
-                except: eb = ""
-                self._json({"ok":False,"status":e.code,"error":eb})
-            except Exception as e: self._json({"ok":False,"status":0,"error":str(e)})
-        elif pt == "anthropic":
-            test_models = ["deepseek-v4-flash", "claude-3-haiku-20240307"]
-            last_err = None
-            for tm in test_models:
                 try:
-                    resp = urlopen(Request(f"{base}/v1/messages",
-                        data=json.dumps({"model":tm,"max_tokens":1,"messages":[{"role":"user","content":"hi"}]}).encode(),
-                        headers={"x-api-key":key,"anthropic-version":"2023-06-01","Content-Type":"application/json"}), timeout=15)
-                    self._json({"ok":True,"status":resp.status,"name":name,"tested_model":tm})
-                    return
-                except HTTPError as e: last_err = e
-                except Exception as e: last_err = e
-            if last_err:
-                if isinstance(last_err, HTTPError):
-                    try: eb = last_err.read().decode()[:300]
-                    except: eb = ""
-                    self._json({"ok":False,"status":last_err.code,"error":eb})
-                else: self._json({"ok":False,"status":0,"error":str(last_err)})
-        else: return self._err(400,f"Unknown type: {pt}")
+                    eb = e.read().decode()[:300]
+                    if eb.lstrip().startswith("<"): eb = f"HTML response (status {e.code})"
+                except: eb = ""
+                results[proto] = {"ok":False,"status":e.code,"error":eb}
+            except Exception as e:
+                results[proto] = {"ok":False,"status":0,"error":str(e)}
+
+        # Backwards-compat: single-protocol providers keep the old response shape
+        if len(protocols) == 1:
+            r = results[protocols[0]]
+            response = {"ok":True,"status":r.get("status",200),"name":name} if r.get("ok") else {"ok":False,"status":r.get("status",0),"error":r.get("error",""),"name":name}
+        else:
+            # Multi-protocol: per-protocol results
+            err_summary = "; ".join([f"{k}:{'✓' if v.get('ok') else '✗ ' + str(v.get('error',''))[:80]}" for k,v in results.items()])
+            response = {"ok":any_ok,"status":200 if any_ok else 0,"name":name,"protocols":results,"summary":err_summary}
+
+        # Persist last_test to config.json so status dot survives page refresh
+        self._save_last_test(name, response.get("ok", False), response.get("summary") or response.get("error") or "")
+        self._json(response)
+
+    def _save_last_test(self, name, ok, summary):
+        try:
+            cfg = load_config()
+            for p in cfg.get("providers", []):
+                if p.get("name") == name:
+                    p["last_test"] = {"ok": ok, "summary": summary[:200], "at": int(time.time())}
+                    break
+            save_config(cfg)
+        except Exception as e:
+            log(f"save_last_test failed: {e}")
 
     def _api_discover_all(self, body):
         """Discover models + reference pricing for all (or specified) enabled providers.
@@ -617,8 +692,8 @@ class Handler(BaseHTTPRequestHandler):
         self._json({"lines": lines, "count": len(lines)})
 
     def _proxy_stream(self, p, path, body_str):
-        base = p["base_url"].rstrip("/"); url = self._build_url(base, path)
-        ptype = p.get("type", "openai"); api_key = p.get("api_key", "")
+        ptype, base = self._resolve_proto(p, path); url = self._build_url(base, path)
+        api_key = p.get("api_key", "")
         if ptype == "anthropic":
             headers = {"x-api-key": api_key, "anthropic-version": "2023-06-01", "Content-Type": "application/json"}
         else:
@@ -689,8 +764,8 @@ class Handler(BaseHTTPRequestHandler):
             except: pass
 
     def _proxy_nonstream(self, p, path, body):
-        base = p["base_url"].rstrip("/"); url = self._build_url(base, path)
-        ptype = p.get("type","openai"); api_key = p.get("api_key","")
+        ptype, base = self._resolve_proto(p, path); url = self._build_url(base, path)
+        api_key = p.get("api_key","")
         data = json.dumps(body).encode() if isinstance(body,dict) else (body if isinstance(body,bytes) else str(body).encode())
         if ptype == "anthropic":
             headers = {"x-api-key": api_key, "anthropic-version": "2023-06-01", "Content-Type": "application/json"}
