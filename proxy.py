@@ -46,7 +46,10 @@ def load_config():
     return json.loads(json.dumps(DEFAULT_CONFIG))
 
 def save_config(cfg):
-    with open(CONFIG_PATH,"w") as f: json.dump(cfg, f, indent=2, ensure_ascii=False)
+    # Atomic write: temp file + rename, so a crash mid-write can't corrupt config.json
+    tmp = CONFIG_PATH.with_suffix(".tmp")
+    with open(tmp,"w") as f: json.dump(cfg, f, indent=2, ensure_ascii=False)
+    os.replace(tmp, CONFIG_PATH)
 
 def log_request(pname, model, ep, pt, ct, status):
     conn = sqlite3.connect(DB_PATH)
@@ -63,9 +66,14 @@ def log_request(pname, model, ep, pt, ct, status):
     conn.commit(); conn.close()
 
 def write_log(msg):
-    """Append a timestamped line to the proxy log."""
+    """Append a timestamped line to the proxy log. Rotates: >5MB → keep last 1MB."""
     try:
         ts = time.strftime('%Y-%m-%d %H:%M:%S')
+        if LOG_PATH.exists() and LOG_PATH.stat().st_size > 5*1024*1024:
+            with open(LOG_PATH, "rb") as f:
+                f.seek(-1024*1024, 2); tail = f.read()
+            with open(LOG_PATH, "wb") as f:
+                f.write(b"... (log rotated) ...\n" + tail)
         with open(LOG_PATH, "a") as f:
             f.write(f"[{ts}] {msg}\n")
     except:
@@ -192,17 +200,18 @@ def find_provider(path, body):
             mappings = p.get("model_map",{})
             if model in mappings:
                 return (p, mappings[model])
-    # 3) Match by base_url path prefix
-    for p in enabled:
-        parsed = urlparse(p.get("base_url",""))
-        bp = parsed.path.rstrip("/") if parsed.path else ""
-        if bp and path.startswith(bp):
-            return (p, _substitute(p, model))
-    # 4) Match by protocol type
+    # 3) Match by protocol type (before path prefix — a base_url ending in /v1
+    #    would otherwise greedily capture every unmatched /v1/* request)
     for p in enabled:
         if "anthropic" in _types(p) and "/v1/messages" in path:
             return (p, _substitute(p, model))
         if "openai" in _types(p) and "/v1/" in path:
+            return (p, _substitute(p, model))
+    # 4) Match by base_url path prefix
+    for p in enabled:
+        parsed = urlparse(p.get("base_url",""))
+        bp = parsed.path.rstrip("/") if parsed.path else ""
+        if bp and path.startswith(bp):
             return (p, _substitute(p, model))
     # 5) Fallback
     if enabled:
@@ -280,7 +289,7 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(pu, dict):
                 pu = {}
             clean_pu = {k:v for k,v in pu.items() if k in ("openai","anthropic") and v}
-            clean_p = {k:v for k,v in p.items() if k in ("name","type","base_url","api_key","enabled","models","model_map","protocol_urls","last_test")}
+            clean_p = {k:v for k,v in p.items() if k in ("name","type","base_url","api_key","enabled","models","model_map","protocol_urls","last_test","strip_cache")}
             if clean_pu:
                 clean_p["protocol_urls"] = clean_pu
             clean.append(clean_p)
@@ -312,7 +321,12 @@ class Handler(BaseHTTPRequestHandler):
                     results[proto] = {"ok":True,"status":resp.status}
                     any_ok = True
                 elif proto == "anthropic":
-                    test_models = ["deepseek-v4-flash", "claude-3-haiku-20240307"]
+                    # Prefer the provider's own configured models; fall back to well-known ones
+                    test_models = []
+                    bm = body.get("models")
+                    if isinstance(bm, list):
+                        test_models = [m for m in bm if isinstance(m, str) and m and "*" not in m]
+                    test_models += ["deepseek-v4-flash", "claude-3-haiku-20240307"]
                     anth_ok = False; anth_err = None
                     for tm in test_models:
                         try:
@@ -366,7 +380,7 @@ class Handler(BaseHTTPRequestHandler):
                     break
             save_config(cfg)
         except Exception as e:
-            log(f"save_last_test failed: {e}")
+            write_log(f"save_last_test failed: {e}")
 
     def _api_discover_all(self, body):
         """Discover models + reference pricing for all (or specified) enabled providers.
@@ -376,25 +390,6 @@ class Handler(BaseHTTPRequestHandler):
         if isinstance(body, dict) and isinstance(body.get("names"), list) and body["names"]:
             wanted = set(body["names"])
             providers = [p for p in providers if p.get("name") in wanted]
-
-        # Load reference pricing table
-        ref_path = DATA_DIR / "pricing_reference.json"
-        ref = {}
-        if ref_path.exists():
-            try:
-                with open(ref_path) as f: ref = json.load(f)
-            except: pass
-
-        def _match_pricing(name):
-            if not name: return None
-            refs = ref.get("providers", {})
-            if name in refs: return refs[name]
-            low = name.lower()
-            for k in refs:
-                if k.lower() == low: return refs[k]
-            for k in refs:
-                if low in k.lower(): return refs[k]
-            return None
 
         from concurrent.futures import ThreadPoolExecutor, as_completed
         results = []
@@ -411,9 +406,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def _discover_inner(self, p):
         """Helper for _api_discover_all — discover models for one provider without writing to wire."""
-        body = {"base_url": p.get("base_url"), "api_key": p.get("api_key"), "type": p.get("type", "openai")}
-        pt = body["type"]
-        base = (body.get("base_url") or "").rstrip("/")
+        # Normalize protocol: type can be a list (multi-protocol provider) — use the first one
+        t = p.get("type", "openai")
+        pt = t[0] if isinstance(t, list) and t else (t if isinstance(t, str) else "openai")
+        key = p.get("api_key") or ""
+        # Honor per-protocol base_url override
+        pu = p.get("protocol_urls", {}) or {}
+        base = (pu.get(pt) or p.get("base_url") or "").rstrip("/")
         if not base:
             return {"provider": p.get("name"), "ok": False, "error": "no base_url", "models": []}
         if pt == "openai":
@@ -421,9 +420,9 @@ class Handler(BaseHTTPRequestHandler):
         else:
             candidates = ["/v1/models", "/models"]
         if pt == "anthropic":
-            hdrs = {"x-api-key": body["api_key"] or "", "anthropic-version": "2023-06-01"}
+            hdrs = {"x-api-key": key, "anthropic-version": "2023-06-01"}
         else:
-            hdrs = {"Authorization": f"Bearer {body['api_key']}"} if body.get("api_key") else {}
+            hdrs = {"Authorization": f"Bearer {key}"} if key else {}
         ids = []
         err = None
         for ep in candidates:
@@ -719,10 +718,17 @@ class Handler(BaseHTTPRequestHandler):
                 chunk = proc.stdout.read(4096)
                 if not chunk: break
                 all_data += chunk
+                # Keep only the tail — usage info arrives at stream end; avoids unbounded memory
+                if len(all_data) > 262144: all_data = all_data[-131072:]
                 try: self.wfile.write(chunk); self.wfile.flush()
                 except (BrokenPipeError, ConnectionResetError):
                     client_disconnected = True
                     break
+            # Client gone: kill curl immediately, otherwise it keeps streaming
+            # (and billing upstream) until --max-time while this thread hangs on stderr.read()
+            if client_disconnected:
+                try: proc.kill()
+                except: pass
             # Drain stderr (best-effort) so we can surface upstream error messages
             try:
                 serr = proc.stderr.read().decode("utf-8", errors="replace").strip()
@@ -830,8 +836,8 @@ class Handler(BaseHTTPRequestHandler):
         elif isinstance(body, dict) and remap_model is None and _provider_unsupported(p, body.get("model","")):
             write_log(f"POST {path} → {p['name']} | ERR 502 | Model '{body.get('model')}' not supported by provider")
             return self._err(502, f"Model '{body.get('model')}' not supported by provider '{p['name']}'. Add it to models/model_map.")
-        # Strip cache_control for providers that don't support it (e.g. DeepSeek-Anthropic)
-        if isinstance(body, dict):
+        # Strip cache_control unless provider opts out (supports prompt caching, e.g. official Anthropic)
+        if isinstance(body, dict) and p.get("strip_cache", True):
             strip_cache_control(body)
         if isinstance(body, dict) and body.get("stream"):
             self._proxy_stream(p, path, json.dumps(body))

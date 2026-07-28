@@ -116,8 +116,8 @@ Dashboard 中每个 Provider 卡片左侧有开关按钮：
 |--------|------|------|
 | 1️⃣ | **模型名通配符匹配** | `deepseek-v4-pro` → 匹配 `deepseek-*` → DeepSeek |
 | 2️⃣ | **模型映射**（`model_map`） | `deepseek-v4-pro` → `{"deepseek-v4-pro":"agnes-2.0-flash"}` → Agnes |
-| 3️⃣ | URL 路径匹配 | 请求路径以 base_url 路径开头 |
-| 4️⃣ | 协议类型匹配 | Anthropic 请求 → Anthropic Provider |
+| 3️⃣ | 协议类型匹配 | Anthropic 请求 → Anthropic Provider |
+| 4️⃣ | URL 路径匹配 | 请求路径以 base_url 路径开头 |
 | 5️⃣ | 兜底 | 第一个启用的 Provider |
 
 > **模型映射**：当你想让某个 provider 替代另一个模型时使用。比如配置 `Agnes` 的 `model_map` 为 `{"deepseek-v4-pro": "agnes-2.0-flash"}`，关掉 DeepSeek 后，所有 `deepseek-v4-pro` 请求会自动转发给 Agnes。
@@ -292,6 +292,7 @@ tail -f ~/llm-proxy/data/proxy-error.log
 | `enabled` | 是否启用（开关） |
 | `models` | 模型匹配规则，支持通配符 `*` |
 | `model_map` | 模型名映射表，`{"请求模型": "实际发送模型"}` |
+| `strip_cache` | 可选，默认 `true`：转发前剥离 `cache_control`。官方 Anthropic 等支持 prompt caching 的上游可设为 `false`（Dashboard 编辑面板里有对应复选框） |
 | `last_test` | 最近一次测试结果（`ok`/`summary`/`at`），自动写入 |
 | `pricing` | 按 Provider → 模型配置价格，`default` 为兜底 |
 
