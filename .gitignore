@@ -2,4 +2,13 @@ data/
 config.json
 .DS_Store
 *.bak
+*.log
+*.db
+*.db-shm
+*.db-wal
+*.tmp
 .claude/
+.idea/
+.vscode/
+*.pyc
+__pycache__/
