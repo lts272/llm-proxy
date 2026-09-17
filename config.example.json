@@ -1,0 +1,54 @@
+{
+  "_comment": "时雨 LLM API Proxy - 配置示例。复制本文件为 config.json 并填入你的真实 Provider 信息。",
+  "_docs": {
+    "type": "字符串或数组，支持 'openai' / 'anthropic'，多协议同时支持时传 ['openai','anthropic']",
+    "protocol_urls": "可选，按协议覆写 base_url，留空走默认 base_url",
+    "models": "模型匹配规则列表，支持通配符 * （如 'deepseek-*'）",
+    "model_map": "请求模型名 -> 上游真实模型名映射",
+    "pricing": "$/百万 tokens，未匹配的模型走 default 兜底"
+  },
+  "providers": [
+    {
+      "name": "DeepSeek",
+      "type": ["openai", "anthropic"],
+      "base_url": "https://api.deepseek.com",
+      "api_key": "sk-your-deepseek-key",
+      "enabled": true,
+      "models": ["deepseek-*"],
+      "protocol_urls": {
+        "openai": "https://api.deepseek.com",
+        "anthropic": "https://api.deepseek.com"
+      }
+    },
+    {
+      "name": "Kimi",
+      "type": "anthropic",
+      "base_url": "https://api.moonshot.cn/anthropic",
+      "api_key": "sk-your-kimi-key",
+      "enabled": true,
+      "models": ["kimi-*"]
+    },
+    {
+      "name": "OpenAI",
+      "type": "openai",
+      "base_url": "https://api.openai.com/v1",
+      "api_key": "sk-your-openai-key",
+      "enabled": false,
+      "models": ["gpt-*"]
+    }
+  ],
+  "pricing": {
+    "DeepSeek": {
+      "deepseek-v4-pro":  { "input": 0.55, "output": 2.19 },
+      "deepseek-v4-flash":{ "input": 0.27, "output": 1.10 },
+      "default":          { "input": 0.55, "output": 2.19 }
+    },
+    "Kimi": {
+      "kimi-k2":          { "input": 0.60, "output": 2.40 },
+      "default":          { "input": 0.60, "output": 2.40 }
+    },
+    "openai": {
+      "default":          { "input": 2.50, "output": 10.00 }
+    }
+  }
+}
