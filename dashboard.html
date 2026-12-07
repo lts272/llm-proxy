@@ -38,7 +38,7 @@ th{color:var(--mu);font-weight:500}tr:hover{background:#1a1a28}
 .pcard .ps{width:8px;height:8px;border-radius:50%;flex-shrink:0}.pcard .ps.ok{background:var(--gr)}.pcard .ps.unknown{background:var(--ye)}
 .pagination{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:.82rem}
 .pagination .info{color:var(--mu);margin-right:8px}
-.toast{position:fixed;bottom:20px;right:20px;padding:12px 20px;border-radius:8px;font-size:.85rem;z-index:999;animation:fadeIn .3s;display:none}
+.toast{position:fixed;bottom:20px;right:20px;padding:12px 20px;border-radius:8px;font-size:.85rem;z-index:1001;animation:fadeIn .3s;display:none}
 .toast.ok{background:#166534;color:#4ade80}.toast.err{background:#7f1d1d;color:#f87171}
 @keyframes fadeIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
 .footer{margin-top:30px;padding-top:16px;border-top:1px solid var(--bd);font-size:.75rem;color:#555}
@@ -61,6 +61,12 @@ th{color:var(--mu);font-weight:500}tr:hover{background:#1a1a28}
 .seg button:last-child{border-right:0}
 .seg button.active{background:var(--ac);color:#fff}
 .seg button:hover{background:var(--bd);color:#fff}
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;z-index:1000;padding:40px 16px;overflow-y:auto}
+.modal-box{background:var(--cb);border:1px solid var(--bd);border-radius:12px;width:100%;max-width:680px;margin:auto;padding:20px;box-shadow:0 24px 64px rgba(0,0,0,.5)}
+.modal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
+.modal-head h3{margin:0;color:#fff;font-size:1.05rem}
+.modal-close{background:none;border:none;color:var(--mu);font-size:1.4rem;cursor:pointer;line-height:1;padding:2px 8px}
+.modal-close:hover{color:#fff}
 </style></head><body>
 <h1><img src="/icon.jpg" style="width:36px;height:36px;border-radius:8px;vertical-align:middle;margin-right:10px">时雨LLM API <span style="font-size:0.7rem;color:var(--ac);margin-left:8px">v4</span></h1>
 <div style="display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 12px 8px">
@@ -101,12 +107,13 @@ th{color:var(--mu);font-weight:500}tr:hover{background:#1a1a28}
 <table><thead><tr><th>时间</th><th>Provider</th><th>模型</th><th>端点</th><th>输入</th><th>输出</th><th>总计</th><th>费用</th><th>状态</th></tr></thead><tbody id="tbody"></tbody></table>
 </div>
 <div id="tab-providers" class="tab-panel">
-<div class="btn-group" style="margin-bottom:16px"><button class="btn primary" onclick="showAdd()">+ 添加 Provider</button><button class="btn" onclick="loadP()">🔄 刷新</button></div>
+<div class="btn-group" style="margin-bottom:16px"><button class="btn primary" onclick="showAdd()">+ 添加 Provider</button><button class="btn" onclick="loadP()">🔄 刷新</button><button class="btn" onclick="loadBalance()">💰 查余额</button></div>
 <div id="plist" class="plist"></div>
-<div id="edit-form" class="pform" style="display:none">
-<h3 id="ft" style="margin-bottom:12px;color:#fff">添加 Provider</h3><input type="hidden" id="ei" value="-1">
+<div id="edit-form" class="modal-overlay" onclick="if(event.target===this)hideF()">
+<div class="modal-box">
+<div class="modal-head"><h3 id="ft">添加 Provider</h3><button type="button" class="modal-close" onclick="hideF()" title="关闭">✕</button></div><input type="hidden" id="ei" value="-1">
 <div class="frow"><label>名称</label><input id="fn" placeholder="OpenAI / DeepSeek / 通义"></div>
-<div class="frow"><label>协议</label><div style="flex:1;min-width:0;padding:6px 0"><label style="cursor:pointer;margin-right:18px;white-space:nowrap;display:inline-block"><input type="checkbox" id="fproto_openai" checked style="margin-right:5px;vertical-align:left"></label><span style="font-size:.78rem;margin-right:18px">OpenAI 兼容</span><label style="cursor:pointer;margin-right:18px;white-space:nowrap;display:inline-block"><input type="checkbox" id="fproto_anthropic" style="margin-right:5px;vertical-align:left"></label><span style="font-size:.78rem;margin-right:18px">Anthropic</span><div style="font-size:.7rem;color:var(--mu);line-height:1.4;margin-top:8px">勾选多个表示同一 Provider 同时支持两种协议</div></div></div>
+<div class="frow"><label>协议</label><div style="flex:1;min-width:0;padding:6px 0"><label style="cursor:pointer;margin-right:18px;white-space:nowrap;display:inline-block"><input type="checkbox" id="fproto_openai" checked style="margin-right:5px;vertical-align:middle"></label><span style="font-size:.78rem;margin-right:18px">OpenAI 兼容</span><label style="cursor:pointer;margin-right:18px;white-space:nowrap;display:inline-block"><input type="checkbox" id="fproto_anthropic" style="margin-right:5px;vertical-align:middle"></label><span style="font-size:.78rem;margin-right:18px">Anthropic</span><div style="font-size:.7rem;color:var(--mu);line-height:1.4;margin-top:8px">勾选多个表示同一 Provider 同时支持两种协议</div></div></div>
 <div class="frow"><label>默认 Base URL</label><input id="furl" placeholder="https://api.example.com/v1"></div>
 <div class="frow"><label>协议覆写</label><details style="background:var(--bg);border:1px solid var(--bd);border-radius:6px;padding:6px 8px"><summary style="cursor:pointer;font-size:.78rem;color:var(--mu)">各协议单独覆写 URL（可选）</summary><div style="margin-top:6px;display:flex;flex-direction:column;gap:6px"><div style="display:flex;gap:6px;align-items:center"><span style="font-size:.72rem;color:var(--ac);min-width:80px">OpenAI URL</span><input id="fpu_openai" placeholder="留空使用默认 Base URL"></div><div style="display:flex;gap:6px;align-items:center"><span style="font-size:.72rem;color:var(--ac);min-width:80px">Anthropic URL</span><input id="fpu_anthropic" placeholder="留空使用默认 Base URL"></div></div></details></div>
 <div class="frow"><label>缓存控制</label><label style="cursor:pointer;font-size:.78rem;display:inline-block"><input type="checkbox" id="fstrip_cache" checked style="margin-right:5px">剥离 cache_control</label><span style="font-size:.7rem;color:var(--mu)">DeepSeek 等不支持 prompt caching 的上游保持勾选；官方 Anthropic 取消勾选可启用缓存</span></div>
@@ -123,11 +130,12 @@ th{color:var(--mu);font-weight:500}tr:hover{background:#1a1a28}
 </div>
 <div class="btn-group" style="margin-top:12px"><button class="btn primary" onclick="saveP()">💾 保存</button><button class="btn primary" onclick="saveTest()">🔍 保存并测试</button><button class="btn" onclick="hideF()">取消</button></div>
 </div>
+</div>
 <div style="margin-top:14px"><button class="btn primary" onclick="saveAll()">💾 保存所有配置</button><span id="sstat" style="margin-left:10px;font-size:.8rem"></span></div>
 </div>
 <div id="tab-pricing" class="tab-panel">
 <h2>💲 定价配置 <span style="font-size:.75rem;color:var(--mu);font-weight:400;margin-left:8px" id="unitLabel">单位: $/1M tokens</span></h2>
-<div class="btn-group" style="margin-bottom:12px"><button class="btn primary" onclick="addPricing()">+ 添加 Provider 定价</button><button class="btn primary" onclick="savePricing()">💾 保存定价</button><button class="btn" onclick="showPriceFetcher()">💰 拉取参考价格</button><button class="btn primary" onclick="showBulkDiscover()">⚡ 一键发现所有</button></div>
+<div class="btn-group" style="margin-bottom:12px"><button class="btn primary" onclick="savePricing()">💾 保存定价</button><button class="btn" onclick="showPriceFetcher()">💰 拉取参考价格</button><button class="btn primary" onclick="showBulkDiscover()">⚡ 一键发现所有</button></div>
 <div id="bulkDiscoverPanel" class="pform" style="display:none;margin-bottom:14px">
   <h3 style="margin-bottom:10px;color:#fff">⚡ 一键发现所有 Provider <span style="font-size:.7rem;color:var(--mu);margin-left:8px">并发拉取所有 enabled provider 的上游模型 + 自动匹配参考价格</span></h3>
   <div id="bdStat" style="margin-bottom:10px;font-size:.75rem;color:var(--mu)"></div>
@@ -282,13 +290,39 @@ async function resetSummary(mode){
   }catch(e){toast('操作失败',false)}
 }
 var pl=[];
-var _expandedEdit=-1;
 function esc(s){return String(s||'').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
 // Escape for JS string literals inside inline handlers (onclick="fn('...')")
 function jsq(s){return String(s||'').replace(/\\/g,'\\\\').replace(/'/g,"\\'")}
 async function loadP(){
-  try{pl=await fetch('/api/providers/list').then(function(r){return r.json()});renderP();if(_expandedEdit>=0){var w=document.querySelector('.pcard-wrap[data-i="'+_expandedEdit+'"]');if(w){var ed=w.querySelector('.card-edit');if(ed) ed.style.display='block'}}}
+  try{pl=await fetch('/api/providers/list').then(function(r){return r.json()});renderP();}
   catch(e){toast('加载失败: '+e.message,false)}
+}
+function setBalanceUI(name, text, ok){
+  var el=document.querySelector('.pbal[data-balance="'+cssEsc(name)+'"]');
+  if(!el) return;
+  el.textContent=text;
+  el.style.color=ok?'var(--gr)':'var(--mu)';
+}
+async function loadBalance(){
+  var btn=event && event.target && event.target.tagName==='BUTTON' ? event.target : null;
+  if(btn){btn.disabled=true; var old=btn.textContent; btn.textContent='⏳ 查询中…'}
+  try{
+    var r=await fetch('/api/providers/balance').then(function(x){return x.json()});
+    var list=r.results||[];
+    list.forEach(function(it){
+      if(it.ok){
+        var cur=it.currency||'';
+        var bal=it.balance;
+        if(bal===null || bal===undefined){setBalanceUI(it.name,'💰 —',false);return}
+        setBalanceUI(it.name,'💰 '+(cur?cur+' ':'')+bal,true);
+      }else{
+        setBalanceUI(it.name,'💰 无接口',false);
+      }
+    });
+    var okN=list.filter(function(x){return x.ok}).length;
+    toast('余额查询完成：'+okN+'/'+list.length+' 个可用',true);
+  }catch(e){toast('余额查询失败: '+e.message,false)}
+  if(btn){btn.disabled=false; btn.textContent=old;}
 }
 function renderP(){
   var c=document.getElementById('plist');
@@ -310,7 +344,7 @@ function renderP(){
     // Status dot: green if last_test.ok=true, yellow if unknown/failed
     var psClass = (p.last_test && p.last_test.ok===true) ? 'ok' : 'unknown';
     var psTitle = p.last_test ? (p.last_test.summary + '  (' + (new Date(p.last_test.at*1000)).toLocaleString() + ')') : '未测试';
-    return '<div class="pcard-wrap" data-i="'+i+'"><div class="pcard'+(en?'':' disabled')+'"><span class="ps '+psClass+'" title="'+esc(psTitle)+'"></span><label class="toggle-sw" title="'+(en?'已启用':'已禁用')+'" onclick="event.stopPropagation()"><input type="checkbox" '+(en?'checked':'')+' onchange="toggleP('+i+')"><span class="toggle-sl"></span></label><span class="badge '+(ptypes.length>1?'other':bc(ptypes[0]))+'">'+esc(badgeText)+'</span><span class="pn">'+esc(p.name)+'</span><span class="pu">'+esc(p.base_url)+'</span><div style="display:flex;flex-direction:column;gap:2px;min-width:0"><span class="pk" style="font-size:.7rem">'+(p.api_key_masked||'***')+'</span><span style="font-size:.65rem;color:var(--ac)" title="'+esc(modelsText)+'">'+esc(modelsPreview)+'</span></div><div class="btn-group" style="margin-left:auto"><button class="btn small" onclick="editP('+i+')">✏️ 编辑</button><button class="btn small" onclick="testP('+i+')">🔍 测试</button><button class="btn small danger" onclick="delP('+i+')">🗑</button></div></div><div class="card-edit" style="display:none;background:var(--cb);border:1px solid var(--ac);border-radius:8px;padding:14px;margin:6px 0 12px"><div class="frow"><label>名称</label><input class="ce-name" placeholder="OpenAI / DeepSeek / 通义" value="'+esc(p.name||'')+'"></div><div class="frow"><label>协议</label><div style="flex:1;min-width:0;padding:6px 0"><label style="cursor:pointer;margin-right:18px;white-space:nowrap;display:inline-block"><input type="checkbox" class="ce-proto" data-proto="openai"'+(hasOAI?' checked':'')+' onchange="ceProtoChange(this)" style="margin-right:5px;vertical-align:left"></label><span style="font-size:.78rem;margin-right:18px">OpenAI 兼容</span><label style="cursor:pointer;margin-right:18px;white-space:nowrap;display:inline-block"><input type="checkbox" class="ce-proto" data-proto="anthropic"'+(hasANT?' checked':'')+' onchange="ceProtoChange(this)" style="margin-right:5px;vertical-align:left"></label><span style="font-size:.78rem;margin-right:18px">Anthropic</span><div style="font-size:.7rem;color:var(--mu);line-height:1.4;margin-top:8px">勾选多个表示同一 Provider 同时支持两种协议</div></div></div><div class="frow"><label>默认 Base URL</label><input class="ce-url" placeholder="https://api.example.com/v1" value="'+esc(p.base_url||'')+'"></div><div class="frow"><label>协议覆写</label><details class="ce-pu-box" style="background:var(--bg);border:1px solid var(--bd);border-radius:6px;padding:6px 8px"><summary style="cursor:pointer;font-size:.78rem;color:var(--mu)">各协议单独覆写 URL（可选）</summary><div style="margin-top:6px;display:flex;flex-direction:column;gap:6px"><div style="display:flex;gap:6px;align-items:center"><span style="font-size:.72rem;color:var(--ac);min-width:80px">OpenAI URL</span><input class="ce-pu" data-pu="openai" placeholder="留空使用默认 Base URL" value="'+esc(pu.openai||'')+'"></div><div style="display:flex;gap:6px;align-items:center"><span style="font-size:.72rem;color:var(--ac);min-width:80px">Anthropic URL</span><input class="ce-pu" data-pu="anthropic" placeholder="留空使用默认 Base URL" value="'+esc(pu.anthropic||'')+'"></div></div></details></div><div class="frow"><label>缓存控制</label><label style="cursor:pointer;font-size:.78rem;display:inline-block"><input type="checkbox" class="ce-strip-cache"'+(p.strip_cache!==false?' checked':'')+' style="margin-right:5px">剥离 cache_control</label><span style="font-size:.7rem;color:var(--mu)">DeepSeek 等不支持 prompt caching 的上游保持勾选；官方 Anthropic 取消勾选可启用缓存</span></div><div class="frow"><label>API Key</label><input class="ce-key" type="password" placeholder="sk-...（留空保持原值）"></div><div class="frow"><label>模型匹配</label><div style="flex:1;min-width:0"><div class="ce-models-tags" style="display:flex;flex-wrap:wrap;gap:5px;padding:6px;background:#0f0f13;border:1px solid var(--bd);border-radius:6px;min-height:36px"></div><input type="hidden" class="ce-models" value="'+esc((p.models||[]).join(', '))+'"><div style="font-size:.7rem;color:var(--mu);margin-top:4px">点击 ✕ 可移除单个模型</div></div></div><div style="margin-top:6px"><button type="button" class="btn small ce-disc-btn" onclick="cardDiscoverModels(this)">🔍 发现模型</button><span class="ce-disc-stat" style="margin-left:10px;font-size:.75rem;color:var(--mu)"></span></div><div class="ce-disc-panel" style="display:none;margin-top:8px;background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:10px;max-height:240px;overflow-y:auto"><div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;font-size:.78rem"><label style="display:flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" class="ce-disc-all" onchange="ceToggleAll(this)"> 全选</label><span style="color:var(--mu)" class="ce-disc-count">0 个模型</span><span style="margin-left:auto;color:var(--mu);font-size:.7rem" class="ce-disc-ep"></span></div><div class="ce-disc-list"></div></div><div class="btn-group" style="margin-top:12px"><button class="btn primary" onclick="cardSaveP(this)">💾 保存</button><button class="btn" onclick="cardHideEdit(this)">取消</button><button class="btn small danger" style="margin-left:auto" onclick="cardDelP('+i+')">🗑 删除此 Provider</button></div></div></div>';
+    return '<div class="pcard-wrap" data-i="'+i+'"><div class="pcard'+(en?'':' disabled')+'"><span class="ps '+psClass+'" title="'+esc(psTitle)+'"></span><label class="toggle-sw" title="'+(en?'已启用':'已禁用')+'" onclick="event.stopPropagation()"><input type="checkbox" '+(en?'checked':'')+' onchange="toggleP('+i+')"><span class="toggle-sl"></span></label><span class="badge '+(ptypes.length>1?'other':bc(ptypes[0]))+'">'+esc(badgeText)+'</span><span class="pn">'+esc(p.name)+'</span><span class="pu">'+esc(p.base_url)+'</span><span class="pbal" data-balance="'+esc(p.name)+'" style="font-size:.75rem;color:var(--gr);font-weight:600;white-space:nowrap">💰 —</span><div style="display:flex;flex-direction:column;gap:2px;min-width:0"><span class="pk" style="font-size:.7rem">'+(p.api_key_masked||'***')+'</span><span style="font-size:.65rem;color:var(--ac)" title="'+esc(modelsText)+'">'+esc(modelsPreview)+'</span></div><div class="btn-group" style="margin-left:auto"><button class="btn small" onclick="editP('+i+')">✏️ 编辑</button><button class="btn small" onclick="testP('+i+')">🔍 测试</button><button class="btn small danger" onclick="delP('+i+')">🗑</button></div></div></div>';
   }).join('');
 }
 function showAdd(){
@@ -326,134 +360,29 @@ function showAdd(){
   document.getElementById('fstrip_cache').checked=true;
   document.getElementById('fmodels').value='';
   fModelsRender();
-  document.getElementById('edit-form').style.display='block';
+  document.getElementById('edit-form').style.display='flex';
 }
 function editP(i){
-  // Close any other open card edit first
-  document.querySelectorAll('.pcard-wrap .card-edit').forEach(function(el){el.style.display='none'});
-  var wrap=document.querySelector('.pcard-wrap[data-i="'+i+'"]');
-  if(!wrap) return;
-  var edit=wrap.querySelector('.card-edit');
-  if(edit){
-    edit.style.display='block';
-    ceModelsRender(edit);
-  }
-  _expandedEdit=i;
-  // Smooth scroll into view
-  wrap.scrollIntoView({behavior:'smooth', block:'center'});
-}
-// Card-edit (inline) helpers — operate on the editing card via `this` (button in that card)
-function cardHideEdit(btn){
-  var edit=btn.closest('.card-edit'); if(edit) edit.style.display='none';
-  _expandedEdit=-1;
-}
-function cardDelP(i){
-  delP(i);
-}
-function cardSaveP(btn){
-  var edit=btn.closest('.card-edit');
-  var wrap=edit.closest('.pcard-wrap');
-  var i=parseInt(wrap.getAttribute('data-i'));
   var p=pl[i];
   if(!p) return;
-  p.name=edit.querySelector('.ce-name').value.trim();
-  // Build type array from checkboxes
-  var types=[];
-  edit.querySelectorAll('.ce-proto').forEach(function(cb){if(cb.checked)types.push(cb.getAttribute('data-proto'))});
-  if(types.length===0)types=['openai'];
-  p.type=types;
-  p.base_url=edit.querySelector('.ce-url').value.trim();
-  // Build protocol_urls dict
-  var pu={};
-  edit.querySelectorAll('.ce-pu').forEach(function(inp){
-    var k=inp.getAttribute('data-pu');
-    var v=inp.value.trim();
-    if(v)pu[k]=v;
-  });
-  if(Object.keys(pu).length>0)p.protocol_urls=pu;
-  else delete p.protocol_urls;
-  var sc=edit.querySelector('.ce-strip-cache');
-  p.strip_cache=!sc||sc.checked;
-  var newKey=edit.querySelector('.ce-key').value.trim();
-  if(newKey) p.api_key=newKey;
-  p.models=edit.querySelector('.ce-models').value.split(',').map(function(s){return s.trim()}).filter(function(s){return s.length>0});
-  saveAll();
-  // Collapse the edit panel after successful save + reset expansion state so loadP() doesn't reopen it
-  edit.style.display='none';
-  _expandedEdit=-1;
-  toast('已保存 '+p.name,true);
+  document.getElementById('ei').value=String(i);
+  document.getElementById('ft').textContent='编辑 Provider';
+  document.getElementById('fn').value=p.name||'';
+  var types=Array.isArray(p.type)?p.type:[p.type||'openai'];
+  document.getElementById('fproto_openai').checked=types.indexOf('openai')>=0;
+  document.getElementById('fproto_anthropic').checked=types.indexOf('anthropic')>=0;
+  document.getElementById('furl').value=p.base_url||'';
+  var pu=p.protocol_urls||{};
+  document.getElementById('fpu_openai').value=pu.openai||'';
+  document.getElementById('fpu_anthropic').value=pu.anthropic||'';
+  document.getElementById('fkey').value='';
+  document.getElementById('fstrip_cache').checked=p.strip_cache!==false;
+  document.getElementById('fmodels').value=(p.models||[]).join(', ');
+  fModelsRender();
+  document.getElementById('edit-form').style.display='flex';
 }
-async function cardDiscoverModels(btn){
-  var edit=btn.closest('.card-edit');
-  var wrap=edit.closest('.pcard-wrap');
-  var i=parseInt(wrap.getAttribute('data-i'));
-  var p=pl[i];
-  var base=edit.querySelector('.ce-url').value.trim().replace(/\/+$/,'');
-  var key=edit.querySelector('.ce-key').value.trim();
-  var type='openai';
-  // Prefer multi-proto if checkboxes present
-  var types=[];
-  edit.querySelectorAll('.ce-proto').forEach(function(cb){if(cb.checked)types.push(cb.getAttribute('data-proto'))});
-  if(types.length>0) type=types[0];
-  if(!key && p && p.api_key_masked) key='__USE_SAVED__:'+p.name;
-  if(!base){toast('请先填写 Base URL',false);return}
-  var stat=edit.querySelector('.ce-disc-stat');
-  var panel=edit.querySelector('.ce-disc-panel');
-  var list=edit.querySelector('.ce-disc-list');
-  var count=edit.querySelector('.ce-disc-count');
-  var ep=edit.querySelector('.ce-disc-ep');
-  btn.disabled=true; btn.textContent='⏳ 拉取中…'; stat.textContent='';
-  panel.style.display='none';
-  try{
-    var r=await fetch('/api/providers/discover',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({base_url:base,api_key:key,type:type})}).then(function(x){return x.json()});
-    if(!r.ok){toast('发现失败: '+(r.error||'unknown'),false);stat.textContent='❌ '+(r.error||'失败');btn.disabled=false;btn.textContent='🔍 发现模型';return}
-    var cur=edit.querySelector('.ce-models').value.split(',').map(function(s){return s.trim()}).filter(function(s){return s.length>0});
-    var hasStar=cur.indexOf('*')>=0;
-    var inputEl=edit.querySelector('.ce-models');
-    count.textContent=r.models.length+' 个模型';
-    list.innerHTML=r.models.map(function(m){
-      var chk=cur.indexOf(m)>=0 || hasStar;
-      return '<label style="display:flex;align-items:center;gap:6px;padding:2px 4px;font-size:.78rem;cursor:pointer;border-radius:4px" onmouseover="this.style.background=\'var(--cb)\'" onmouseout="this.style.background=\'\'"><input type="checkbox" data-mid="'+esc(m)+'"'+(chk?' checked':'')+' onchange="ceSync(this)"><span style="flex:1">'+esc(m)+'</span></label>';
-    }).join('');
-    // If input has * wildcard, keep current. Otherwise, push all default-checked models
-    // (so users see immediate feedback without having to manually click each one).
-    if(!hasStar){
-      var anyNew=false;
-      r.models.forEach(function(m){
-        if(cur.indexOf(m)<0){cur.push(m);anyNew=true}
-      });
-      if(anyNew) {inputEl.value=cur.join(', '); ceModelsRender(edit);}
-    }
-    edit.querySelector('.ce-models')._ceModels=r.models.slice();
-    ep.textContent='via '+r.endpoint;
-    stat.textContent='✓ 拉到 '+r.count+' 个模型';
-    panel.style.display='block';
-  }catch(e){toast('请求失败: '+e.message,false);stat.textContent='❌ '+e.message}
-  finally{btn.disabled=false; btn.textContent='🔍 发现模型';}
-}
-function ceProtoChange(cb){
-  // Empty placeholder; reserved for future protocol-specific UI logic
-}
-function ceModelsRender(edit){
-  var hidden=edit.querySelector('.ce-models');
-  var tags=edit.querySelector('.ce-models-tags');
-  if(!hidden||!tags) return;
-  var list=hidden.value.split(',').map(function(s){return s.trim()}).filter(function(s){return s.length>0});
-  tags.innerHTML=list.map(function(m){
-    return '<span style="display:inline-flex;align-items:center;gap:4px;background:var(--cb);border:1px solid var(--bd);border-radius:4px;padding:3px 6px;font-size:.78rem"><span>'+esc(m)+'</span><span style="cursor:pointer;color:var(--rd);font-weight:bold;padding:0 2px" onclick="ceModelsRemove(this,\''+jsq(m)+'\')" title="移除">✕</span></span>';
-  }).join('');
-  if(list.length===0) tags.innerHTML='<span style="color:var(--mu);font-size:.78rem;align-self:center">无模型</span>';
-}
-function ceModelsRemove(span,m){
-  var edit=span.closest('.card-edit');
-  var hidden=edit.querySelector('.ce-models');
-  var list=hidden.value.split(',').map(function(s){return s.trim()}).filter(function(s){return s.length>0});
-  var i=list.indexOf(m);
-  if(i>=0)list.splice(i,1);
-  hidden.value=list.join(', ');
-  ceModelsRender(edit);
-}
-// Add-form model tags (mirrors card-edit tag UI)
+// Card-edit (inline) helpers — operate on the editing card via `this` (button in that card)
+// 添加/编辑弹窗里的模型匹配 tag 展示
 function fModelsRender(){
   var hidden=document.getElementById('fmodels');
   var tags=document.getElementById('fmodels-tags');
@@ -471,31 +400,6 @@ function fModelsRemove(m){
   if(i>=0)list.splice(i,1);
   hidden.value=list.join(', ');
   fModelsRender();
-}
-function ceToggleAll(cb){
-  var panel=cb.closest('.ce-disc-panel');
-  var edit=panel.closest('.card-edit');
-  var input=edit.querySelector('.ce-models');
-  var cur=input.value.split(',').map(function(s){return s.trim()}).filter(function(s){return s.length>0});
-  if(cur.indexOf('*')>=0) return; // wildcard already covers everything
-  panel.querySelectorAll('input[type=checkbox][data-mid]').forEach(function(x){
-    x.checked=cb.checked;
-    var mid=x.getAttribute('data-mid');
-    if(cb.checked){if(cur.indexOf(mid)<0) cur.push(mid)}
-    else{var i=cur.indexOf(mid); if(i>=0) cur.splice(i,1)}
-  });
-  input.value=cur.join(', ');
-  ceModelsRender(edit);
-}
-function ceSync(checkbox){
-  var mid=checkbox.getAttribute('data-mid');
-  var edit=checkbox.closest('.card-edit');
-  var cur=edit.querySelector('.ce-models').value.split(',').map(function(s){return s.trim()}).filter(function(s){return s.length>0});
-  if(cur.indexOf('*')>=0) return;
-  if(checkbox.checked){if(cur.indexOf(mid)<0) cur.push(mid)}
-  else{var i=cur.indexOf(mid); if(i>=0) cur.splice(i,1)}
-  edit.querySelector('.ce-models').value=cur.join(', ');
-  ceModelsRender(edit);
 }
 function hideF(){document.getElementById('edit-form').style.display='none'}
 function toggleKey(){
@@ -592,7 +496,7 @@ document.addEventListener('change',function(e){
     fModelsRender();
   }
 });
-function saveP(){
+async function saveP(){
   var d=gf();
   if(!d.name||!d.base_url){toast('请填写完整信息',false);return}
   if(!d.api_key){
@@ -601,7 +505,11 @@ function saveP(){
   }
   if(d.index>=0)pl[d.index]=d;
   else pl.push(d);
-  hideF();renderP();toast('已暂存，点击"保存所有配置"持久化',true);
+  try{
+    var r=await fetch('/api/providers/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({providers:pl})}).then(function(x){return x.json()});
+    if(r.ok){hideF();toast('已保存 '+d.name+'（共 '+r.count+' 个）',true);loadP();}
+    else{if(d.index<0)pl.pop();toast('保存失败: '+r.error,false)}
+  }catch(e){if(d.index<0)pl.pop();toast('保存失败: '+e.message,false)}
 }
 function delP(i){
   if(!confirm('删除 '+pl[i].name+'?'))return;
@@ -622,7 +530,10 @@ async function testP(i){
     }
   }catch(e){toast('test error: '+e.message,false)}
 }
-async function saveTest(){saveP();await loadP();testP(pl.length-1)}
+async function saveTest(){
+  await saveP();
+  if(pl.length>0)testP(pl.length-1);
+}
 async function saveAll(){
   try{
     var r=await fetch('/api/providers/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({providers:pl})}).then(function(r){return r.json()});
@@ -648,27 +559,40 @@ async function loadLogs(){
 }
 var pricingData={};
 async function loadPricing(){
-  try{pricingData=await fetch('/api/pricing/get').then(function(r){return r.json()});renderPricing();}
+  try{
+    // 定价列表以已配置的 provider 为准，先确保 provider 列表已加载
+    if(!pl || pl.length===0){ await loadP(); }
+    pricingData=await fetch('/api/pricing/get').then(function(r){return r.json()});
+    renderPricing();
+  }
   catch(e){toast('加载定价失败',false)}
 }
 function renderPricing(){
   var c=document.getElementById('pricingBody');
-  var providers=Object.keys(pricingData).sort();
-  if(providers.length===0){
-    c.innerHTML='<div style="color:var(--mu);padding:20px;text-align:center">还没有定价配置</div>';
+  // 以已配置的 provider 为准，自动带出；pricing 里孤立的多余项不显示
+  if(!pl || pl.length===0){
+    c.innerHTML='<div style="color:var(--mu);padding:20px;text-align:center">还没有配置任何 Provider</div>';
     return;
   }
   var html='';
-  providers.forEach(function(pn){
-    var models=pricingData[pn];
-    html+='<div class="pform" style="margin-bottom:12px"><h3 style="margin-bottom:10px;color:#fff">🏷 '+esc(pn)+' <button class="btn small danger" onclick="delProvPricing(\''+esc(jsq(pn))+'\')" style="float:right">🗑 删除</button></h3><table class="prtable"><thead><tr><th>模型</th><th class="unit-th">输入价格</th><th class="unit-th">输出价格</th><th></th></tr></thead><tbody>';
-    var mks=Object.keys(models).filter(function(k){return k!=='default'}).sort();
+  pl.forEach(function(p){
+    var pn=p.name;
+    var models=pricingData[pn]||{};
+    // 模型集合 = provider.models 里的具体模型（非通配） ∪ pricing 里已有模型
+    var modelSet={};
+    (p.models||[]).forEach(function(m){
+      if(m && m.indexOf('*')<0) modelSet[m]=true;
+    });
+    Object.keys(models).forEach(function(k){ if(k!=='default') modelSet[k]=true; });
+    var mks=Object.keys(modelSet).sort();
+    html+='<div class="pform" style="margin-bottom:12px"><h3 style="margin-bottom:10px;color:#fff">🏷 '+esc(pn)+'</h3><table class="prtable"><thead><tr><th>模型</th><th class="unit-th">输入价格</th><th class="unit-th">输出价格</th></tr></thead><tbody>';
     mks.forEach(function(mk){
-      html+='<tr><td class="pm">'+esc(mk)+'</td><td><input type="number" step="0.01" min="0" value="'+(models[mk].input||0)+'" data-provider="'+esc(pn)+'" data-model="'+esc(mk)+'" data-field="input" onchange="onPricingChange()"><span class="cur-tag" data-cur-tag="'+esc(pn)+'|'+esc(mk)+'|input">$</span></td><td><input type="number" step="0.01" min="0" value="'+(models[mk].output||0)+'" data-provider="'+esc(pn)+'" data-model="'+esc(mk)+'" data-field="output" onchange="onPricingChange()"><span class="cur-tag" data-cur-tag="'+esc(pn)+'|'+esc(mk)+'|output">$</span></td><td><button class="btn small danger" onclick="delModelPricing(\''+esc(jsq(pn))+'\',\''+esc(jsq(mk))+'\')">✕</button></td></tr>';
+      var mp=models[mk]||{input:0,output:0};
+      html+='<tr><td class="pm">'+esc(mk)+'</td><td><input type="number" step="0.01" min="0" value="'+(mp.input||0)+'" data-provider="'+esc(pn)+'" data-model="'+esc(mk)+'" data-field="input" onchange="onPricingChange()"><span class="cur-tag" data-cur-tag="'+esc(pn)+'|'+esc(mk)+'|input">$</span></td><td><input type="number" step="0.01" min="0" value="'+(mp.output||0)+'" data-provider="'+esc(pn)+'" data-model="'+esc(mk)+'" data-field="output" onchange="onPricingChange()"><span class="cur-tag" data-cur-tag="'+esc(pn)+'|'+esc(mk)+'|output">$</span></td></tr>';
     });
     var df=models['default']||{input:0,output:0};
-    html+='<tr><td class="pm" style="color:'+esc(pn)+'">💡 默认</td><td><input type="number" step="0.01" min="0" value="'+df.input+'" data-provider="'+esc(pn)+'" data-model="default" data-field="input" onchange="onPricingChange()"><span class="cur-tag">$</span></td><td><input type="number" step="0.01" min="0" value="'+df.output+'" data-provider="'+esc(pn)+'" data-model="default" data-field="output" onchange="onPricingChange()"><span class="cur-tag">$</span></td><td></td></tr>';
-    html+='</tbody></table><div class="btn-group" style="margin-top:8px"><button class="btn small" onclick="addModelPricing(\''+esc(jsq(pn))+'\')">+ 添加模型价格</button></div></div>';
+    html+='<tr><td class="pm">💡 默认</td><td><input type="number" step="0.01" min="0" value="'+df.input+'" data-provider="'+esc(pn)+'" data-model="default" data-field="input" onchange="onPricingChange()"><span class="cur-tag">$</span></td><td><input type="number" step="0.01" min="0" value="'+df.output+'" data-provider="'+esc(pn)+'" data-model="default" data-field="output" onchange="onPricingChange()"><span class="cur-tag">$</span></td></tr>';
+    html+='</tbody></table></div>';
   });
   c.innerHTML=html;
 }
@@ -737,7 +661,7 @@ async function fetchPricing(){
     document.getElementById('pfList').style.display='block';
     document.getElementById('pfActions').style.display='flex';
     document.getElementById('pfSource').textContent='source: '+r.source+' · '+currencyLabel()+'/'+r.unit;
-    st.textContent='✓ 拉到 '+r.count+' 个模型 ('+r.provider+')';
+    st.textContent='✓ 拉到 '+r.count+' 个模型 ('+r.provider+'，写入时按模型名匹配到 provider)';
   }catch(e){toast('请求失败: '+e.message,false);st.textContent='❌ '+e.message}
 }
 function renderPfList(){
@@ -917,19 +841,26 @@ async function applyBulkDiscover(){
 }
 async function applyFetchedPricing(){
   if(!fetchedPricing.provider){toast('没有可写入的数据',false);return}
-  var pn=fetchedPricing.provider;
-  if(!pricingData[pn]) pricingData[pn]={};
+  // 按模型名匹配：遍历所有 provider，找出其 models 里与参考价模型名一致的模型，填价格
   var written=0;
-  Object.keys(fetchedPricing.selected).forEach(function(m){
-    if(fetchedPricing.selected[m] && fetchedPricing.models[m]){
-      pricingData[pn][m]={input:fetchedPricing.models[m].input,output:fetchedPricing.models[m].output};
-      written++;
-    }
+  var touchedProviders={};
+  (pl||[]).forEach(function(p){
+    var pn=p.name;
+    (p.models||[]).forEach(function(m){
+      if(!m || m.indexOf('*')>=0) return; // 跳过通配符，只匹配具体模型名
+      if(fetchedPricing.selected[m] && fetchedPricing.models[m]){
+        if(!pricingData[pn]) pricingData[pn]={};
+        pricingData[pn][m]={input:fetchedPricing.models[m].input,output:fetchedPricing.models[m].output};
+        touchedProviders[pn]=true;
+        written++;
+      }
+    });
   });
-  if(written===0){toast('未勾选任何模型',false);return}
+  if(written===0){toast('没有匹配到任何 provider 下的模型',false);return}
   try{
     var r=await fetch('/api/pricing/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(pricingData)}).then(function(x){return x.json()});
-    if(r.ok){toast('已写入 '+written+' 个 '+pn+' 价格',true);hidePriceFetcher();loadPricing();}
+    var provNames=Object.keys(touchedProviders).join(', ');
+    if(r.ok){toast('已写入 '+written+' 个模型价格 ('+provNames+')',true);hidePriceFetcher();loadPricing();}
     else toast(r.error||'保存失败',false);
   }catch(e){toast('保存失败: '+e.message,false)}
 }

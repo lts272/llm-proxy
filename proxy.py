@@ -267,6 +267,61 @@ class Handler(BaseHTTPRequestHandler):
             safe.append(sp)
         self._json(safe)
 
+    def _balance_get(self, url, headers):
+        resp = urlopen(Request(url, headers=headers), timeout=15)
+        raw = resp.read().decode()
+        return json.loads(raw)
+
+    def _query_balance(self, p):
+        """Try to query a provider's balance using its known upstream API.
+        Returns a dict {balance, currency, ...} or None if unsupported."""
+        base = (p.get("base_url") or "").rstrip("/")
+        key = p.get("api_key","")
+        host = urlparse(base).netloc.lower()
+        auth = {"Authorization": "Bearer " + key}
+        # DeepSeek 官方
+        if "deepseek.com" in host:
+            d = self._balance_get(base + "/user/balance", auth)
+            infos = d.get("balance_infos") or []
+            if infos:
+                b = infos[0]
+                return {"balance": b.get("total_balance"), "currency": b.get("currency","CNY"),
+                        "granted": b.get("granted_balance"), "topped_up": b.get("topped_up_balance")}
+            return None
+        # Kimi / Moonshot 官方
+        if "moonshot.cn" in host:
+            d = self._balance_get(base + "/v1/users/me/balance", auth)
+            data = d.get("data") or {}
+            return {"balance": data.get("available_balance"), "currency": "CNY",
+                    "cash": data.get("cash_balance"), "voucher": data.get("voucher_balance")}
+        # MiniMax 目前无公开余额接口
+        if "minimax" in host:
+            return None
+        # OpenAI 式中转站：尝试 credit_grants
+        try:
+            d = self._balance_get(base + "/dashboard/billing/credit_grants", auth)
+            return {"balance": d.get("total_available"), "currency": "USD",
+                    "granted": d.get("total_granted"), "used": d.get("total_used")}
+        except Exception:
+            return None
+
+    def _api_balance(self):
+        cfg = load_config()
+        results = []
+        for p in cfg.get("providers", []):
+            r = {"name": p.get("name",""), "ok": False}
+            try:
+                bal = self._query_balance(p)
+                if bal is not None:
+                    r.update(bal)
+                    r["ok"] = True
+                else:
+                    r["error"] = "该 provider 无可用余额接口"
+            except Exception as e:
+                r["error"] = str(e)
+            results.append(r)
+        self._json({"results": results})
+
     def _api_save(self, body):
         if not isinstance(body,dict): return self._err(400,"Invalid JSON")
         provs = body.get("providers")
@@ -851,6 +906,7 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/api/recent"): return self._recent()
         if path == "/api/summary": return self._summary()
         if path == "/api/providers/list": return self._api_list()
+        if path == "/api/providers/balance": return self._api_balance()
         if path == "/api/pricing/get": return self._api_pricing_get()
         if path.startswith("/api/logs"): return self._api_logs()
         if path == "/icon.jpg":
