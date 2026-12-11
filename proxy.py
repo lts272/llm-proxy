@@ -745,6 +745,15 @@ class Handler(BaseHTTPRequestHandler):
             lines = [l.strip("\r") for l in lines if l.strip()]
         self._json({"lines": lines, "count": len(lines)})
 
+    def _api_logs_clear(self):
+        try:
+            if LOG_PATH.exists():
+                with open(LOG_PATH, "w") as f:
+                    f.write("")
+            self._json({"ok": True, "message": "日志已清空"})
+        except Exception as e:
+            self._json({"ok": False, "error": str(e)}, 500)
+
     def _proxy_stream(self, p, path, body_str):
         ptype, base = self._resolve_proto(p, path); url = self._build_url(base, path)
         api_key = p.get("api_key", "")
@@ -874,6 +883,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/providers/discover_all": return self._api_discover_all(body)
         if path == "/api/providers/toggle": return self._api_toggle(body)
         if path == "/api/records/clear": return self._api_clear(body)
+        if path == "/api/logs/clear": return self._api_logs_clear()
         if path == "/api/pricing/save": return self._api_pricing_save(body)
         if path == "/api/pricing/fetch": return self._api_pricing_fetch(body)
         # count_tokens is not supported by upstream; return 501 explicitly
